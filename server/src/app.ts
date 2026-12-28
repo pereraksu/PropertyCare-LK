@@ -1,38 +1,159 @@
+
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
+import mongoose from "mongoose";
+
+import authRoutes from "./modules/auth/auth.routes.js";
+import propertyRoutes from "./modules/properties/property.routes.js";
+import unitRoutes from "./modules/units/unit.routes.js";
+import maintenanceRoutes from "./modules/maintenance/maintenance.routes.js";
+import contractorRoutes from "./modules/contractors/contractor.routes.js";
+
+import { env } from "./config/env.js";
+
+import {
+  notFoundMiddleware,
+} from "./middleware/notFound.middleware.js";
+
+import {
+  errorMiddleware,
+} from "./middleware/error.middleware.js";
 
 const app = express();
 
+// Security middleware
+
 app.use(helmet());
+
+// CORS configuration
 
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: env.CLIENT_URL,
     credentials: true,
-  })
+
+    methods: [
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ],
+
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+    ],
+  }),
 );
 
-app.use(express.json());
+// Request body parsing
 
-app.use(express.urlencoded({ extended: true }));
+app.use(
+  express.json({
+    limit: "1mb",
+  }),
+);
+
+app.use(
+  express.urlencoded({
+    extended: true,
+    limit: "1mb",
+  }),
+);
+
+// Cookie parser
 
 app.use(cookieParser());
+
+// Root endpoint
 
 app.get("/", (_req, res) => {
   res.status(200).json({
     success: true,
     message: "Welcome to PropertyCare LK API",
+    version: "1.0.0",
   });
 });
 
+// Health check endpoint
+
 app.get("/api/health", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "PropertyCare LK API is running",
-    status: "Healthy",
+  const databaseConnected =
+    mongoose.connection.readyState === 1;
+
+  res.status(
+    databaseConnected ? 200 : 503,
+  ).json({
+    success: databaseConnected,
+
+    message: databaseConnected
+      ? "PropertyCare LK API is running"
+      : "Database connection unavailable",
+
+    status: databaseConnected
+      ? "Healthy"
+      : "Unhealthy",
+
+    database: databaseConnected
+      ? "Connected"
+      : "Disconnected",
+
+    environment: env.NODE_ENV,
+
+    uptime: Math.floor(
+      process.uptime(),
+    ),
+
+    timestamp:
+      new Date().toISOString(),
   });
 });
+
+// Authentication routes
+
+app.use(
+  "/api/auth",
+  authRoutes,
+);
+
+// Property routes
+
+app.use(
+  "/api/properties",
+  propertyRoutes,
+);
+
+// Unit routes
+
+app.use(
+  "/api/units",
+  unitRoutes,
+);
+
+// Maintenance routes
+
+app.use(
+  "/api/maintenance",
+  maintenanceRoutes,
+);
+
+// Contractor routes
+
+app.use(
+  "/api/contractors",
+  contractorRoutes,
+);
+
+// 404 middleware
+
+app.use(notFoundMiddleware);
+
+// Global error middleware
+
+app.use(errorMiddleware);
 
 export default app;

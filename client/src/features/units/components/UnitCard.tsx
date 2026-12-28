@@ -14,6 +14,8 @@ import type { Unit } from "../types/unit.types";
 
 interface UnitCardProps {
   unit: Unit;
+  canEdit: boolean;
+  canDelete: boolean;
   onView: (unit: Unit) => void;
   onEdit: (unit: Unit) => void;
   onDelete: (unit: Unit) => void;
@@ -27,6 +29,8 @@ const statusStyles = {
 
 export default function UnitCard({
   unit,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -126,25 +130,29 @@ export default function UnitCard({
           </button>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onEdit(unit)}
-              aria-label="Edit unit"
-              title="Edit unit"
-              className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
-            >
-              <Pencil size={17} />
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(unit)}
+                aria-label="Edit unit"
+                title="Edit unit"
+                className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+              >
+                <Pencil size={17} />
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => onDelete(unit)}
-              aria-label="Delete unit"
-              title="Delete unit"
-              className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-            >
-              <Trash2 size={17} />
-            </button>
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(unit)}
+                aria-label="Delete unit"
+                title="Delete unit"
+                className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+              >
+                <Trash2 size={17} />
+              </button>
+            )}
           </div>
         </div>
       </div>

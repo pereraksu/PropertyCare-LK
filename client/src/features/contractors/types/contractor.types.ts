@@ -1,3 +1,4 @@
+
 export type ContractorStatus =
   | "Available"
   | "Busy"
@@ -14,8 +15,7 @@ export type ContractorSpecialization =
   | "General Maintenance"
   | "Other";
 
-export interface Contractor {
-  id: string;
+export interface ContractorFormData {
   name: string;
   company: string;
   specialization: ContractorSpecialization;
@@ -30,4 +30,31 @@ export interface Contractor {
   notes: string;
 }
 
-export type ContractorFormData = Omit<Contractor, "id">;
+export interface Contractor extends ContractorFormData {
+  id: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type UpdateContractorData =
+  Partial<ContractorFormData>;
+
+export interface ContractorQuery {
+  search?: string;
+  specialization?: ContractorSpecialization;
+  status?: ContractorStatus;
+  page?: number;
+  limit?: number;
+}
+
+export interface ContractorPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ContractorListResponse {
+  contractors: Contractor[];
+  pagination: ContractorPagination;
+}

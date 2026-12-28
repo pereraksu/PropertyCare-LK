@@ -1,11 +1,15 @@
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import {
   X,
   Save,
   Wrench,
+  LoaderCircle,
+  AlertCircle,
+  RefreshCw,
+  Building2,
 } from "lucide-react";
 
 import type {
@@ -16,50 +20,170 @@ import type {
   MaintenanceStatus,
 } from "../types/maintenance.types";
 
-import {
-  propertyUnits,
-  maintenanceCategories,
-  maintenancePriorities,
-  maintenanceStatuses,
-} from "../data/mockMaintenance";
+import { useProperties } from "../../properties/hooks/useProperties";
+import { useUnits } from "../../units/hooks/useUnits";
+
+// Maintenance form options
+
+const maintenanceCategories: MaintenanceCategory[] = [
+  "Plumbing",
+  "Electrical",
+  "Structural",
+  "Painting",
+  "Cleaning",
+  "HVAC",
+  "Other",
+];
+
+const maintenancePriorities: MaintenancePriority[] = [
+  "Low",
+  "Medium",
+  "High",
+  "Urgent",
+];
+
+const maintenanceStatuses: MaintenanceStatus[] = [
+  "Pending",
+  "In Progress",
+  "Completed",
+];
+
+// Component props
 
 interface MaintenanceFormProps {
   request?: MaintenanceRequest | null;
-  onSave: (data: MaintenanceFormData) => void;
+
+  onSave: (
+    data: MaintenanceFormData,
+  ) => void | Promise<void>;
+
   onClose: () => void;
+
+  saving?: boolean;
+
+  error?: string | null;
 }
 
+// Shared input styles
+
 const inputClass =
-  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
+  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10 disabled:cursor-not-allowed disabled:bg-slate-50";
+
+// Get current Sri Lankan date
+
+function getTodayDate(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
 
 export default function MaintenanceForm({
   request,
   onSave,
   onClose,
+  saving = false,
+  error = null,
 }: MaintenanceFormProps) {
-  const [form, setForm] = useState<MaintenanceFormData>({
-    title: request?.title ?? "",
-    property: request?.property ?? "",
-    unit: request?.unit ?? "",
-    category: request?.category ?? "Other",
-    description: request?.description ?? "",
-    priority: request?.priority ?? "Medium",
-    status: request?.status ?? "Pending",
-    reportedDate:
-      request?.reportedDate ??
-      new Date().toLocaleDateString("en-CA", {
-        timeZone: "Asia/Colombo",
-      }),
-    assignedTo: request?.assignedTo ?? "",
-    estimatedCost: request?.estimatedCost ?? 0,
-  });
+  // Real properties from Backend
 
-  const [error, setError] = useState("");
+  const {
+    properties,
+    loading: propertiesLoading,
+    error: propertiesError,
+    fetchProperties,
+  } = useProperties();
 
-  const availableUnits =
-    propertyUnits[form.property] ?? [];
+  // Real units from Backend
 
-  function updateField<K extends keyof MaintenanceFormData>(
+  const {
+    units,
+    loading: unitsLoading,
+    queryError: unitsError,
+    fetchUnits,
+  } = useUnits();
+
+  // Form state
+
+  const [form, setForm] =
+    useState<MaintenanceFormData>({
+      title: request?.title ?? "",
+
+      propertyId:
+        request?.propertyId ?? "",
+
+      unitId:
+        request?.unitId ?? null,
+
+      category:
+        request?.category ?? "Other",
+
+      description:
+        request?.description ?? "",
+
+      priority:
+        request?.priority ?? "Medium",
+
+      status:
+        request?.status ?? "Pending",
+
+      reportedDate:
+        request?.reportedDate.slice(0, 10) ??
+        getTodayDate(),
+
+      assignedTo:
+        request?.assignedTo ?? "",
+
+      estimatedCost:
+        request?.estimatedCost ?? 0,
+    });
+
+  const [
+    validationError,
+    setValidationError,
+  ] = useState("");
+
+  const [
+    submitting,
+    setSubmitting,
+  ] = useState(false);
+
+  const submitLock = useRef(false);
+
+  const busy = saving || submitting;
+
+  const referenceLoading =
+    propertiesLoading || unitsLoading;
+
+  const referenceError =
+    propertiesError || unitsError;
+
+  // Selected property
+
+  const selectedProperty =
+    properties.find(
+      (property) =>
+        property.id === form.propertyId,
+    );
+
+  // Only show units belonging to selected property
+
+  const availableUnits = units.filter(
+    (unit) =>
+      unit.propertyId === form.propertyId,
+  );
+
+  const selectedUnit = availableUnits.find(
+    (unit) => unit.id === form.unitId,
+  );
+
+  // Update individual fields
+
+  function updateField<
+    K extends keyof MaintenanceFormData,
+  >(
     field: K,
     value: MaintenanceFormData[K],
   ) {
@@ -68,37 +192,168 @@ export default function MaintenanceForm({
       [field]: value,
     }));
 
-    setError("");
+    setValidationError("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  // Change property and reset unit
+
+  function handlePropertyChange(
+    propertyId: string,
+  ) {
+    setForm((previous) => ({
+      ...previous,
+      propertyId,
+      unitId: null,
+    }));
+
+    setValidationError("");
+  }
+
+  // Retry reference data loading
+
+  async function retryReferenceData() {
+    await Promise.all([
+      fetchProperties(),
+      fetchUnits(),
+    ]);
+  }
+
+  // Form submission
+
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
 
     if (
-      !form.title.trim() ||
-      !form.property ||
-      !form.unit ||
-      !form.description.trim() ||
-      !form.reportedDate
+      submitLock.current ||
+      busy ||
+      referenceLoading
     ) {
-      setError("Please complete all required fields.");
       return;
     }
+
+    setValidationError("");
+
+    if (referenceError) {
+      setValidationError(
+        "Please reload properties and units before saving.",
+      );
+
+      return;
+    }
+
+    const payload: MaintenanceFormData = {
+      ...form,
+
+      title: form.title.trim(),
+
+      description:
+        form.description.trim(),
+
+      assignedTo:
+        form.assignedTo.trim(),
+
+      unitId: form.unitId || null,
+    };
+
+    // Required fields
 
     if (
-      !Number.isFinite(form.estimatedCost) ||
-      form.estimatedCost < 0
+      !payload.title ||
+      !payload.propertyId ||
+      !payload.description ||
+      !payload.reportedDate
     ) {
-      setError("Please enter a valid estimated cost.");
+      setValidationError(
+        "Please complete all required fields.",
+      );
+
       return;
     }
 
-    onSave({
-      ...form,
-      title: form.title.trim(),
-      description: form.description.trim(),
-      assignedTo: form.assignedTo.trim(),
-    });
+    // Property validation
+
+    if (!selectedProperty) {
+      setValidationError(
+        "Please select a valid property.",
+      );
+
+      return;
+    }
+
+    // Unit relationship validation
+
+    if (
+      payload.unitId &&
+      !selectedUnit
+    ) {
+      setValidationError(
+        "The selected unit does not belong to the selected property.",
+      );
+
+      return;
+    }
+
+    // Cost validation
+
+    if (
+      !Number.isFinite(
+        payload.estimatedCost,
+      ) ||
+      payload.estimatedCost < 0
+    ) {
+      setValidationError(
+        "Please enter a valid non-negative estimated cost.",
+      );
+
+      return;
+    }
+
+    // Date validation
+
+    const parsedDate = new Date(
+      `${payload.reportedDate}T00:00:00.000Z`,
+    );
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(
+        payload.reportedDate,
+      ) ||
+      Number.isNaN(
+        parsedDate.getTime(),
+      ) ||
+      parsedDate
+        .toISOString()
+        .slice(0, 10) !==
+        payload.reportedDate
+    ) {
+      setValidationError(
+        "Please enter a valid reported date.",
+      );
+
+      return;
+    }
+
+    // Prevent duplicate submissions
+
+    submitLock.current = true;
+
+    setSubmitting(true);
+
+    try {
+      await onSave(payload);
+    } catch (saveError) {
+      setValidationError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save maintenance request.",
+      );
+    } finally {
+      submitLock.current = false;
+
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -106,10 +361,12 @@ export default function MaintenanceForm({
       <div
         role="dialog"
         aria-modal="true"
+        aria-busy={busy}
         aria-labelledby="maintenance-form-title"
         className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-xl"
       >
         {/* Header */}
+
         <div className="flex items-center justify-between border-b border-slate-100 p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-[#E9F4EF] p-3 text-[#1D6B55]">
@@ -135,25 +392,100 @@ export default function MaintenanceForm({
           <button
             type="button"
             onClick={onClose}
+            disabled={busy}
             aria-label="Close form"
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"
           >
             <X size={22} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6">
-          {error && (
+        {/* Form */}
+
+        <form
+          onSubmit={handleSubmit}
+          className="p-5 sm:p-6"
+        >
+          {/* Validation and API errors */}
+
+          {(validationError || error) && (
             <div
               role="alert"
-              className="mb-5 rounded-xl bg-red-50 p-3 text-sm text-red-600"
+              className="mb-5 flex items-start gap-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-600"
             >
-              {error}
+              <AlertCircle
+                size={19}
+                className="shrink-0"
+              />
+
+              <span>
+                {validationError || error}
+              </span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          {/* Loading properties and units */}
+
+          {referenceLoading && (
+            <div
+              role="status"
+              className="mb-5 flex items-center gap-3 rounded-xl bg-[#E9F4EF] p-4 text-sm text-[#1D6B55]"
+            >
+              <LoaderCircle
+                size={20}
+                className="animate-spin"
+              />
+
+              Loading properties and units...
+            </div>
+          )}
+
+          {/* Reference data errors */}
+
+          {referenceError && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border border-red-100 bg-red-50 p-4"
+            >
+              <div className="flex items-center gap-2 text-sm text-red-600">
+                <AlertCircle size={18} />
+
+                {referenceError}
+              </div>
+
+              <button
+                type="button"
+                disabled={busy || referenceLoading}
+                onClick={() =>
+                  void retryReferenceData()
+                }
+                className="mt-3 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-50"
+              >
+                <RefreshCw size={15} />
+
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* No properties */}
+
+          {!referenceLoading &&
+            !referenceError &&
+            properties.length === 0 && (
+              <div className="mb-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-700">
+                No properties available. Please create
+                a property before adding a maintenance
+                request.
+              </div>
+            )}
+
+          <fieldset
+            disabled={busy}
+            className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2"
+          >
             {/* Request Title */}
+
             <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
               Request Title *
 
@@ -163,7 +495,10 @@ export default function MaintenanceForm({
                 type="text"
                 value={form.title}
                 onChange={(event) =>
-                  updateField("title", event.target.value)
+                  updateField(
+                    "title",
+                    event.target.value,
+                  )
                 }
                 placeholder="e.g. Water leakage"
                 className={inputClass}
@@ -171,57 +506,121 @@ export default function MaintenanceForm({
             </label>
 
             {/* Property */}
+
             <label className="text-sm font-semibold text-slate-700">
               Property *
 
               <select
                 required
-                value={form.property}
-                onChange={(event) => {
-                  setForm((previous) => ({
-                    ...previous,
-                    property: event.target.value,
-                    unit: "",
-                  }));
-
-                  setError("");
-                }}
+                disabled={
+                  referenceLoading ||
+                  Boolean(referenceError)
+                }
+                value={form.propertyId}
+                onChange={(event) =>
+                  handlePropertyChange(
+                    event.target.value,
+                  )
+                }
                 className={inputClass}
               >
-                <option value="">Select property</option>
+                <option value="">
+                  Select property
+                </option>
 
-                {Object.keys(propertyUnits).map((property) => (
-                  <option key={property} value={property}>
-                    {property}
+                {properties.map((property) => (
+                  <option
+                    key={property.id}
+                    value={property.id}
+                  >
+                    {property.name} — {property.city}
                   </option>
                 ))}
               </select>
             </label>
 
-            {/* Unit */}
+            {/* Optional Unit */}
+
             <label className="text-sm font-semibold text-slate-700">
-              Unit *
+              Unit (Optional)
 
               <select
-                required
-                disabled={!form.property}
-                value={form.unit}
-                onChange={(event) =>
-                  updateField("unit", event.target.value)
+                disabled={
+                  !form.propertyId ||
+                  referenceLoading ||
+                  Boolean(referenceError)
                 }
-                className={inputClass + " disabled:bg-slate-50"}
+                value={form.unitId ?? ""}
+                onChange={(event) =>
+                  updateField(
+                    "unitId",
+                    event.target.value || null,
+                  )
+                }
+                className={inputClass}
               >
-                <option value="">Select unit</option>
+                <option value="">
+                  {form.propertyId
+                    ? "Common Area / No Unit"
+                    : "Select property first"}
+                </option>
 
                 {availableUnits.map((unit) => (
-                  <option key={unit} value={unit}>
-                    {unit}
+                  <option
+                    key={unit.id}
+                    value={unit.id}
+                  >
+                    {unit.unitNumber} — {unit.type}
                   </option>
                 ))}
               </select>
+
+              <span className="mt-1 block text-xs font-normal text-slate-400">
+                Leave as Common Area for property-level
+                maintenance.
+              </span>
             </label>
 
+            {/* Selected property information */}
+
+            {selectedProperty && (
+              <div className="rounded-xl border border-emerald-100 bg-[#E9F4EF] p-4 sm:col-span-2">
+                <div className="flex items-start gap-3">
+                  <Building2
+                    size={21}
+                    className="shrink-0 text-[#1D6B55]"
+                  />
+
+                  <div>
+                    <p className="text-sm font-semibold text-[#123B32]">
+                      {selectedProperty.name}
+                    </p>
+
+                    <p className="mt-1 text-xs text-slate-600">
+                      {selectedProperty.address},{" "}
+                      {selectedProperty.city}
+                    </p>
+
+                    <p className="mt-2 text-xs text-[#1D6B55]">
+                      {availableUnits.length} registered
+                      unit(s)
+                    </p>
+
+                    {selectedUnit && (
+                      <p className="mt-1 text-xs font-medium text-[#123B32]">
+                        Selected unit:{" "}
+                        {selectedUnit.unitNumber}
+                        {" · "}
+                        {selectedUnit.floor}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Category */}
+
             <label className="text-sm font-semibold text-slate-700">
               Category
 
@@ -230,20 +629,27 @@ export default function MaintenanceForm({
                 onChange={(event) =>
                   updateField(
                     "category",
-                    event.target.value as MaintenanceCategory,
+                    event.target
+                      .value as MaintenanceCategory,
                   )
                 }
                 className={inputClass}
               >
-                {maintenanceCategories.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
+                {maintenanceCategories.map(
+                  (category) => (
+                    <option
+                      key={category}
+                      value={category}
+                    >
+                      {category}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
 
             {/* Priority */}
+
             <label className="text-sm font-semibold text-slate-700">
               Priority
 
@@ -252,20 +658,27 @@ export default function MaintenanceForm({
                 onChange={(event) =>
                   updateField(
                     "priority",
-                    event.target.value as MaintenancePriority,
+                    event.target
+                      .value as MaintenancePriority,
                   )
                 }
                 className={inputClass}
               >
-                {maintenancePriorities.map((priority) => (
-                  <option key={priority} value={priority}>
-                    {priority}
-                  </option>
-                ))}
+                {maintenancePriorities.map(
+                  (priority) => (
+                    <option
+                      key={priority}
+                      value={priority}
+                    >
+                      {priority}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
 
             {/* Status */}
+
             <label className="text-sm font-semibold text-slate-700">
               Status
 
@@ -274,20 +687,27 @@ export default function MaintenanceForm({
                 onChange={(event) =>
                   updateField(
                     "status",
-                    event.target.value as MaintenanceStatus,
+                    event.target
+                      .value as MaintenanceStatus,
                   )
                 }
                 className={inputClass}
               >
-                {maintenanceStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
+                {maintenanceStatuses.map(
+                  (status) => (
+                    <option
+                      key={status}
+                      value={status}
+                    >
+                      {status}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
 
             {/* Reported Date */}
+
             <label className="text-sm font-semibold text-slate-700">
               Reported Date *
 
@@ -306,6 +726,7 @@ export default function MaintenanceForm({
             </label>
 
             {/* Assigned Contractor */}
+
             <label className="text-sm font-semibold text-slate-700">
               Assigned Contractor
 
@@ -313,7 +734,10 @@ export default function MaintenanceForm({
                 type="text"
                 value={form.assignedTo}
                 onChange={(event) =>
-                  updateField("assignedTo", event.target.value)
+                  updateField(
+                    "assignedTo",
+                    event.target.value,
+                  )
                 }
                 placeholder="Contractor name"
                 className={inputClass}
@@ -321,19 +745,26 @@ export default function MaintenanceForm({
             </label>
 
             {/* Estimated Cost */}
+
             <label className="text-sm font-semibold text-slate-700">
               Estimated Cost (Rs.)
 
               <input
+                required
                 type="number"
                 min="0"
                 step="0.01"
-                required
-                value={form.estimatedCost}
+                value={
+                  Number.isNaN(
+                    form.estimatedCost,
+                  )
+                    ? ""
+                    : form.estimatedCost
+                }
                 onChange={(event) =>
                   updateField(
                     "estimatedCost",
-                    Number(event.target.value),
+                    event.target.valueAsNumber,
                   )
                 }
                 className={inputClass}
@@ -341,6 +772,7 @@ export default function MaintenanceForm({
             </label>
 
             {/* Description */}
+
             <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
               Description *
 
@@ -349,31 +781,58 @@ export default function MaintenanceForm({
                 rows={4}
                 value={form.description}
                 onChange={(event) =>
-                  updateField("description", event.target.value)
+                  updateField(
+                    "description",
+                    event.target.value,
+                  )
                 }
                 placeholder="Describe the maintenance issue..."
-                className={inputClass + " resize-y"}
+                className={
+                  inputClass + " resize-y"
+                }
               />
             </label>
-          </div>
+          </fieldset>
 
           {/* Footer Actions */}
+
           <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              disabled={busy}
+              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1D6B55]"
+              disabled={
+                busy ||
+                referenceLoading ||
+                Boolean(referenceError) ||
+                !selectedProperty ||
+                Boolean(
+                  form.unitId && !selectedUnit,
+                )
+              }
+              className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1D6B55] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Save size={17} />
+              {busy ? (
+                <LoaderCircle
+                  size={17}
+                  className="animate-spin"
+                />
+              ) : (
+                <Save size={17} />
+              )}
 
-              {request ? "Save Changes" : "Create Request"}
+              {busy
+                ? "Saving..."
+                : request
+                  ? "Save Changes"
+                  : "Create Request"}
             </button>
           </div>
         </form>

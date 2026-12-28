@@ -18,6 +18,8 @@ import type {
 
 interface ContractorCardProps {
   contractor: Contractor;
+  canEdit: boolean;
+  canDelete: boolean;
   onView: (contractor: Contractor) => void;
   onEdit: (contractor: Contractor) => void;
   onDelete: (contractor: Contractor) => void;
@@ -31,6 +33,8 @@ const statusColors: Record<ContractorStatus, string> = {
 
 export default function ContractorCard({
   contractor,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -46,7 +50,7 @@ export default function ContractorCard({
         {/* ID and Status */}
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-slate-400">
-            {contractor.id}
+            #{contractor.id.slice(-8).toUpperCase()}
           </span>
 
           <span
@@ -151,6 +155,7 @@ export default function ContractorCard({
           </button>
 
           <div className="flex items-center gap-2">
+            {canEdit && (
             <button
               type="button"
               aria-label="Edit contractor"
@@ -160,7 +165,9 @@ export default function ContractorCard({
             >
               <Pencil size={17} />
             </button>
+            )}
 
+            {canDelete && (
             <button
               type="button"
               aria-label="Delete contractor"
@@ -170,6 +177,7 @@ export default function ContractorCard({
             >
               <Trash2 size={17} />
             </button>
+            )}
           </div>
         </div>
       </div>

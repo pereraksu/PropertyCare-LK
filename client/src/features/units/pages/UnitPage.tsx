@@ -13,44 +13,28 @@ import {
   Trash2,
   AlertTriangle,
   Pencil,
+  LoaderCircle,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 
 import UnitCard from "../components/UnitCard";
 import UnitTable from "../components/UnitTable";
 import UnitForm from "../components/UnitForm";
 
-import {
-  mockUnits,
-  propertyOptions,
-} from "../data/mockUnits";
-
-import type {
-  Unit,
-  UnitFormData,
-} from "../types/unit.types";
-
-const STORAGE_KEY = "propertycare-lk-units";
-
-function loadUnits(): Unit[] {
-  try {
-    const savedUnits = localStorage.getItem(STORAGE_KEY);
-
-    if (savedUnits) {
-      const parsed: unknown = JSON.parse(savedUnits);
-
-      if (Array.isArray(parsed)) {
-        return parsed as Unit[];
-      }
-    }
-  } catch {
-    return mockUnits;
-  }
-
-  return mockUnits;
-}
+import { useUnits } from "../hooks/useUnits";
+import { useProperties } from "../../properties/hooks/useProperties";
+import { useAuth } from "../../auth/hooks/useAuth";
+import type { Unit, UnitFormData } from "../types/unit.types";
 
 export default function UnitsPage() {
-  const [units, setUnits] = useState<Unit[]>(loadUnits);
+  const { units, loading, fetching, saving, queryError, mutationError,
+    clearError, fetchUnits, addUnit, editUnit, removeUnit } = useUnits();
+  const { properties, loading: propertiesLoading, error: propertiesError,
+    fetchProperties } = useProperties();
+  const { user } = useAuth();
+  const canEdit = user?.role === "admin" || user?.role === "manager";
+  const canDelete = user?.role === "admin";
 
   const [search, setSearch] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("All");
@@ -73,21 +57,6 @@ export default function UnitsPage() {
     useState<Unit | null>(null);
 
   const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
-
-  function saveUnits(updatedUnits: Unit[]) {
-    setUnits(updatedUnits);
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedUnits));
-      setStorageError("");
-    } catch {
-      setStorageError(
-        "Changes could not be saved to browser storage.",
-      );
-    }
-  }
-
   useEffect(() => {
     if (!notification) return;
 
@@ -97,23 +66,6 @@ export default function UnitsPage() {
 
     return () => window.clearTimeout(timer);
   }, [notification]);
-
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setFormOpen(false);
-        setEditingUnit(null);
-        setSelectedUnit(null);
-        setDeletingUnit(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-
-    return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
 
   const occupiedCount = units.filter(
     (unit) => unit.status === "Occupied",
@@ -169,7 +121,7 @@ export default function UnitsPage() {
 
     const matchesProperty =
       propertyFilter === "All" ||
-      unit.propertyName === propertyFilter;
+      unit.propertyId === propertyFilter;
 
     const matchesType =
       typeFilter === "All" ||
@@ -188,52 +140,47 @@ export default function UnitsPage() {
   });
 
   function handleAdd() {
+    if (!canEdit || saving) return;
+    clearError();
     setEditingUnit(null);
     setFormOpen(true);
   }
 
   function handleEdit(unit: Unit) {
+    if (!canEdit || saving) return;
+    clearError();
     setSelectedUnit(null);
     setEditingUnit(unit);
     setFormOpen(true);
   }
 
   function handleCloseForm() {
+    if (saving) return;
+    clearError();
     setFormOpen(false);
     setEditingUnit(null);
   }
 
-  function handleSave(data: UnitFormData) {
-    if (editingUnit) {
-      const updatedUnits = units.map((unit) =>
-        unit.id === editingUnit.id
-          ? { ...data, id: editingUnit.id }
-          : unit,
-      );
-
-      saveUnits(updatedUnits);
-      setNotification("Unit updated successfully.");
-    } else {
-      const newUnit: Unit = {
-        ...data,
-        id: "UNT-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
-
-      saveUnits([newUnit, ...units]);
-      setNotification("Unit added successfully.");
-    }
-
-    handleCloseForm();
+  async function handleSave(data: UnitFormData) {
+    if (!canEdit || saving) return;
+    const success = editingUnit
+      ? await editUnit(editingUnit.id, data)
+      : await addUnit(data);
+    if (!success) return;
+    setNotification(editingUnit ? "Unit updated successfully." : "Unit added successfully.");
+    setFormOpen(false);
+    setEditingUnit(null);
   }
 
-  function handleDelete() {
-    if (!deletingUnit) return;
+  function requestDelete(unit: Unit) {
+    if (!canDelete || saving) return;
+    clearError();
+    setDeletingUnit(unit);
+  }
 
-    const updatedUnits = units.filter(
-      (unit) => unit.id !== deletingUnit.id,
-    );
-
-    saveUnits(updatedUnits);
+  async function handleDelete() {
+    if (!canDelete || saving || !deletingUnit) return;
+    if (!(await removeUnit(deletingUnit.id))) return;
     setDeletingUnit(null);
     setSelectedUnit(null);
     setNotification("Unit deleted successfully.");
@@ -272,12 +219,19 @@ export default function UnitsPage() {
         </div>
       )}
 
-      {storageError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
-        >
-          {storageError}
+      {queryError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <p className="flex items-center gap-2"><AlertCircle size={18} /> {queryError}</p>
+          <button type="button" disabled={fetching} onClick={() => void fetchUnits()}
+            className="mt-3 flex items-center gap-2 font-semibold disabled:opacity-50">
+            <RefreshCw size={16} /> Try Again
+          </button>
+        </div>
+      )}
+      {propertiesError && (
+        <div role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-700">
+          {propertiesError}
+          <button type="button" onClick={() => void fetchProperties()} className="ml-3 underline">Retry properties</button>
         </div>
       )}
 
@@ -298,14 +252,15 @@ export default function UnitsPage() {
           </p>
         </div>
 
-        <button
+        {canEdit && <button
           type="button"
+          disabled={loading || saving || Boolean(queryError)}
           onClick={handleAdd}
           className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55]"
         >
           <Plus size={19} />
           Add Unit
-        </button>
+        </button>}
       </section>
 
       {/* Statistics */}
@@ -325,7 +280,7 @@ export default function UnitsPage() {
                 </p>
 
                 <p className="mt-3 text-3xl font-bold text-[#123B32]">
-                  {stat.value}
+                  {loading || queryError ? "—" : stat.value}
                 </p>
               </div>
 
@@ -366,6 +321,7 @@ export default function UnitsPage() {
           <select
             aria-label="Filter by property"
             value={propertyFilter}
+            disabled={propertiesLoading || Boolean(propertiesError)}
             onChange={(event) =>
               setPropertyFilter(event.target.value)
             }
@@ -373,9 +329,9 @@ export default function UnitsPage() {
           >
             <option value="All">All Properties</option>
 
-            {propertyOptions.map((property) => (
-              <option key={property} value={property}>
-                {property}
+            {properties.map((property) => (
+              <option key={property.id} value={property.id}>
+                {property.name} - {property.city}
               </option>
             ))}
           </select>
@@ -438,7 +394,7 @@ export default function UnitsPage() {
           </h2>
 
           <p className="mt-1 text-sm text-slate-400">
-            {filteredUnits.length} units found
+            {loading ? "Loading units..." : queryError ? "Unable to load units" : `${filteredUnits.length} units found`}
           </p>
         </div>
 
@@ -479,7 +435,11 @@ export default function UnitsPage() {
 
       {/* Units Content */}
 
-      {filteredUnits.length === 0 ? (
+      {loading ? (
+        <div role="status" className="flex items-center justify-center gap-3 rounded-2xl bg-white p-16 text-[#1D6B55]">
+          <LoaderCircle className="animate-spin" size={24} /> Loading units...
+        </div>
+      ) : queryError ? null : filteredUnits.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E9F4EF] text-[#1D6B55]">
             <Building2 size={30} />
@@ -504,13 +464,15 @@ export default function UnitsPage() {
       ) : viewMode === "grid" ? (
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2 2xl:grid-cols-3">
           {filteredUnits.map((unit) => (
-            <UnitCard
-              key={unit.id}
-              unit={unit}
-              onView={setSelectedUnit}
-              onEdit={handleEdit}
-              onDelete={setDeletingUnit}
-            />
+        <UnitCard
+          key={unit.id}
+          unit={unit}
+          onView={setSelectedUnit}
+          onEdit={handleEdit}
+          onDelete={requestDelete}
+          canEdit={canEdit}
+          canDelete={canDelete}
+        />
           ))}
         </section>
       ) : (
@@ -518,7 +480,9 @@ export default function UnitsPage() {
           units={filteredUnits}
           onView={setSelectedUnit}
           onEdit={handleEdit}
-          onDelete={setDeletingUnit}
+          onDelete={requestDelete}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       )}
 
@@ -531,6 +495,8 @@ export default function UnitsPage() {
           existingUnits={units}
           onSubmit={handleSave}
           onClose={handleCloseForm}
+          saving={saving}
+          error={mutationError}
         />
       )}
 
@@ -661,14 +627,14 @@ export default function UnitsPage() {
                   Close
                 </button>
 
-                <button
+                {canEdit && <button
                   type="button"
                   onClick={() => handleEdit(selectedUnit)}
                   className="flex items-center gap-2 rounded-xl bg-[#123B32] px-4 py-3 text-sm font-semibold text-white"
                 >
                   <Pencil size={16} />
                   Edit Unit
-                </button>
+                </button>}
               </div>
             </div>
           </div>
@@ -705,10 +671,12 @@ export default function UnitsPage() {
               This action cannot be undone.
             </p>
 
+            {mutationError && <p role="alert" className="mt-4 text-sm text-red-600">{mutationError}</p>}
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setDeletingUnit(null)}
+                disabled={saving}
+                onClick={() => { clearError(); setDeletingUnit(null); }}
                 className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
@@ -716,11 +684,12 @@ export default function UnitsPage() {
 
               <button
                 type="button"
+                disabled={saving || !canDelete}
                 onClick={handleDelete}
                 className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700"
               >
-                <Trash2 size={17} />
-                Delete Unit
+                {saving ? <LoaderCircle size={17} className="animate-spin" /> : <Trash2 size={17} />}
+                {saving ? "Deleting..." : "Delete Unit"}
               </button>
             </div>
           </div>

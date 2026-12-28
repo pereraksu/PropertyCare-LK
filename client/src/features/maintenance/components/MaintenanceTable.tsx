@@ -12,13 +12,20 @@ import type {
 import {
   statusColors,
   priorityColors,
-} from "../data/mockMaintenance";
+} from "../constants/maintenance.constants";
 
 interface MaintenanceTableProps {
   requests: MaintenanceRequest[];
+
   onView: (request: MaintenanceRequest) => void;
+
   onEdit: (request: MaintenanceRequest) => void;
+
   onDelete: (request: MaintenanceRequest) => void;
+
+  canEdit: boolean;
+
+  canDelete: boolean;
 }
 
 export default function MaintenanceTable({
@@ -26,6 +33,8 @@ export default function MaintenanceTable({
   onView,
   onEdit,
   onDelete,
+  canEdit,
+  canDelete,
 }: MaintenanceTableProps) {
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -33,14 +42,37 @@ export default function MaintenanceTable({
         <table className="w-full min-w-275 text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
             <tr>
-              <th className="px-5 py-4">Request</th>
-              <th className="px-5 py-4">Property / Unit</th>
-              <th className="px-5 py-4">Category</th>
-              <th className="px-5 py-4">Priority</th>
-              <th className="px-5 py-4">Status</th>
-              <th className="px-5 py-4">Reported Date</th>
-              <th className="px-5 py-4">Estimated Cost</th>
-              <th className="px-5 py-4">Actions</th>
+              <th className="px-5 py-4">
+                Request
+              </th>
+
+              <th className="px-5 py-4">
+                Property / Unit
+              </th>
+
+              <th className="px-5 py-4">
+                Category
+              </th>
+
+              <th className="px-5 py-4">
+                Priority
+              </th>
+
+              <th className="px-5 py-4">
+                Status
+              </th>
+
+              <th className="px-5 py-4">
+                Reported Date
+              </th>
+
+              <th className="px-5 py-4">
+                Estimated Cost
+              </th>
+
+              <th className="px-5 py-4">
+                Actions
+              </th>
             </tr>
           </thead>
 
@@ -55,8 +87,11 @@ export default function MaintenanceTable({
                     {request.title}
                   </p>
 
-                  <p className="mt-1 text-xs text-slate-400">
-                    {request.id}
+                  <p
+                    title={request.id}
+                    className="mt-1 text-xs text-slate-400"
+                  >
+                    #{request.id.slice(-8).toUpperCase()}
                   </p>
                 </td>
 
@@ -101,7 +136,10 @@ export default function MaintenanceTable({
                 </td>
 
                 <td className="whitespace-nowrap px-5 py-4 font-semibold text-[#123B32]">
-                  Rs. {request.estimatedCost.toLocaleString("en-LK")}
+                  Rs.{" "}
+                  {request.estimatedCost.toLocaleString(
+                    "en-LK",
+                  )}
                 </td>
 
                 <td className="px-5 py-4">
@@ -116,25 +154,29 @@ export default function MaintenanceTable({
                       <Eye size={17} />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onEdit(request)}
-                      title="Edit request"
-                      aria-label="Edit request"
-                      className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
-                    >
-                      <Pencil size={17} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => onEdit(request)}
+                        title="Edit request"
+                        aria-label="Edit request"
+                        className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+                      >
+                        <Pencil size={17} />
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => onDelete(request)}
-                      title="Delete request"
-                      aria-label="Delete request"
-                      className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 size={17} />
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(request)}
+                        title="Delete request"
+                        aria-label="Delete request"
+                        className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

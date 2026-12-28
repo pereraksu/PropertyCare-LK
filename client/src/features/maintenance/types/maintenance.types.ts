@@ -1,4 +1,3 @@
-
 export type MaintenanceStatus =
   | "Pending"
   | "In Progress"
@@ -19,11 +18,10 @@ export type MaintenanceCategory =
   | "HVAC"
   | "Other";
 
-export interface MaintenanceRequest {
-  id: string;
+export interface MaintenanceFormData {
   title: string;
-  property: string;
-  unit: string;
+  propertyId: string;
+  unitId: string | null;
   category: MaintenanceCategory;
   description: string;
   priority: MaintenancePriority;
@@ -33,7 +31,37 @@ export interface MaintenanceRequest {
   estimatedCost: number;
 }
 
-export type MaintenanceFormData = Omit<
-  MaintenanceRequest,
-  "id"
->;
+export interface MaintenanceRequest
+  extends MaintenanceFormData {
+  id: string;
+  property: string;
+  unit: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type UpdateMaintenanceData =
+  Partial<MaintenanceFormData>;
+
+export interface MaintenanceQuery {
+  search?: string;
+  propertyId?: string;
+  unitId?: string;
+  category?: MaintenanceCategory;
+  priority?: MaintenancePriority;
+  status?: MaintenanceStatus;
+  page?: number;
+  limit?: number;
+}
+
+export interface MaintenancePagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface MaintenanceListResponse {
+  requests: MaintenanceRequest[];
+  pagination: MaintenancePagination;
+}

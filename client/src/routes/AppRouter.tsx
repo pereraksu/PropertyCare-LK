@@ -3,11 +3,16 @@ import {
   Routes,
   Route,
   Navigate,
+  Link,
 } from "react-router-dom";
 
+import AuthLayout from "../layouts/AuthLayout";
 import DashboardLayout from "../layouts/DashboardLayout";
-import DashboardPage from "../features/dashboard/pages/DashboardPage";
 
+import LoginPage from "../features/auth/pages/LoginPage";
+import ProtectedRoute from "../features/auth/components/ProtectedRoute";
+
+import DashboardPage from "../features/dashboard/pages/DashboardPage";
 import PropertiesPage from "../features/properties/pages/PropertiesPage";
 import UnitsPage from "../features/units/pages/UnitPage";
 import MaintenancePage from "../features/maintenance/pages/MaintenancePage";
@@ -19,10 +24,10 @@ import ReportsPage from "../features/reports/pages/ReportsPage";
 import NotificationsPage from "../features/notifications/pages/NotificationsPage";
 import SettingsPage from "../features/settings/pages/SettingsPage";
 
-
 function NotFoundPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 text-center">
+
       <h1 className="text-7xl font-bold text-[#123B32]">
         404
       </h1>
@@ -31,12 +36,13 @@ function NotFoundPage() {
         Page Not Found
       </p>
 
-      <a
-        href="/"
+      <Link
+        to="/"
         className="mt-6 rounded-lg bg-[#123B32] px-5 py-3 text-sm font-semibold text-white"
       >
         Go to Dashboard
-      </a>
+      </Link>
+
     </div>
   );
 }
@@ -44,26 +50,99 @@ function NotFoundPage() {
 export default function AppRouter() {
   return (
     <BrowserRouter>
+
       <Routes>
-        <Route element={<DashboardLayout />}>
-          <Route path="/" element={<DashboardPage />} />
 
-          <Route path="/dashboard" element={<Navigate to="/" replace />} />
+        {/* Public Routes */}
 
-          <Route path="/properties" element={<PropertiesPage />} />
-          <Route path="/units" element={<UnitsPage />} />
-          <Route path="/maintenance" element={<MaintenancePage />} />
-          <Route path="/contractors" element={<ContractorsPage />} />
-          <Route path="/quotations" element={<QuotationsPage />} />
-          <Route path="/work-orders" element={<WorkOrdersPage />} />
-          <Route path="/expenses" element={<ExpensesPage />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
+        <Route element={<AuthLayout />}>
+
+          <Route
+            path="/login"
+            element={<LoginPage />}
+          />
+
         </Route>
 
-        <Route path="*" element={<NotFoundPage />} />
+        {/* Protected Routes */}
+
+        <Route element={<ProtectedRoute />}>
+
+          <Route element={<DashboardLayout />}>
+
+            <Route
+              path="/"
+              element={<DashboardPage />}
+            />
+
+            <Route
+              path="/dashboard"
+              element={<Navigate to="/" replace />}
+            />
+
+            <Route
+              path="/properties"
+              element={<PropertiesPage />}
+            />
+
+            <Route
+              path="/units"
+              element={<UnitsPage />}
+            />
+
+            <Route
+              path="/maintenance"
+              element={<MaintenancePage />}
+            />
+
+            <Route
+              path="/contractors"
+              element={<ContractorsPage />}
+            />
+
+            <Route
+              path="/quotations"
+              element={<QuotationsPage />}
+            />
+
+            <Route
+              path="/work-orders"
+              element={<WorkOrdersPage />}
+            />
+
+            <Route
+              path="/expenses"
+              element={<ExpensesPage />}
+            />
+
+            <Route
+              path="/reports"
+              element={<ReportsPage />}
+            />
+
+            <Route
+              path="/notifications"
+              element={<NotificationsPage />}
+            />
+
+            <Route
+              path="/settings"
+              element={<SettingsPage />}
+            />
+
+          </Route>
+
+        </Route>
+
+        {/* Not Found */}
+
+        <Route
+          path="*"
+          element={<NotFoundPage />}
+        />
+
       </Routes>
+
     </BrowserRouter>
   );
 }

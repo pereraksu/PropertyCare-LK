@@ -1,8 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   Wrench,
@@ -16,64 +13,96 @@ import {
   Trash2,
   Pencil,
   AlertCircle,
+  LoaderCircle,
+  RefreshCw,
 } from "lucide-react";
 
 import MaintenanceCard from "../components/MaintenanceCard";
 import MaintenanceTable from "../components/MaintenanceTable";
 import MaintenanceForm from "../components/MaintenanceForm";
 
+import { useMaintenance } from "../hooks/useMaintenance";
+import { useProperties } from "../../properties/hooks/useProperties";
+import { useAuth } from "../../auth/hooks/useAuth";
+
 import {
-  mockMaintenance,
-  propertyUnits,
   maintenanceCategories,
   maintenancePriorities,
   maintenanceStatuses,
   statusColors,
   priorityColors,
-} from "../data/mockMaintenance";
+} from "../constants/maintenance.constants";
 
 import type {
   MaintenanceRequest,
   MaintenanceFormData,
 } from "../types/maintenance.types";
 
-const STORAGE_KEY = "propertycare-maintenance-v1";
-
-function loadRequests(): MaintenanceRequest[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (saved) {
-      const parsed = JSON.parse(saved);
-
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {
-    return mockMaintenance;
-  }
-
-  return mockMaintenance;
-}
-
 const filterClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none focus:border-[#1D6B55]";
+  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none focus:border-[#1D6B55] disabled:opacity-50";
 
 export default function MaintenancePage() {
-  const [requests, setRequests] =
-    useState<MaintenanceRequest[]>(loadRequests);
+  // Authentication and permissions
+
+  const { user } = useAuth();
+
+  const canEdit =
+    user?.role === "admin" ||
+    user?.role === "manager";
+
+  const canDelete =
+    user?.role === "admin";
+
+  // Real Maintenance API
+
+  const {
+    requests,
+    loading,
+    fetching,
+    saving,
+    queryError,
+    mutationError,
+    clearError,
+    fetchMaintenance,
+    addMaintenance,
+    editMaintenance,
+    removeMaintenance,
+  } = useMaintenance();
+
+  // Real Property API
+
+  const {
+    properties,
+    loading: propertiesLoading,
+    error: propertiesError,
+    fetchProperties,
+  } = useProperties();
+
+  // Search and filters
 
   const [search, setSearch] = useState("");
-  const [propertyFilter, setPropertyFilter] = useState("All");
-  const [categoryFilter, setCategoryFilter] = useState("All");
-  const [priorityFilter, setPriorityFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+
+  const [propertyFilter, setPropertyFilter] =
+    useState("All");
+
+  const [categoryFilter, setCategoryFilter] =
+    useState("All");
+
+  const [priorityFilter, setPriorityFilter] =
+    useState("All");
+
+  const [statusFilter, setStatusFilter] =
+    useState("All");
+
+  // View mode
 
   const [viewMode, setViewMode] =
     useState<"grid" | "table">("grid");
 
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  // Dialog states
+
+  const [isFormOpen, setIsFormOpen] =
+    useState(false);
 
   const [editingRequest, setEditingRequest] =
     useState<MaintenanceRequest | null>(null);
@@ -84,10 +113,11 @@ export default function MaintenancePage() {
   const [deletingRequest, setDeletingRequest] =
     useState<MaintenanceRequest | null>(null);
 
-  const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
+  const [notification, setNotification] =
+    useState("");
 
-  // Automatically hide notifications.
+  // Automatically hide notifications
+
   useEffect(() => {
     if (!notification) return;
 
@@ -98,48 +128,8 @@ export default function MaintenancePage() {
     return () => window.clearTimeout(timer);
   }, [notification]);
 
-  // Close dialogs using Escape.
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsFormOpen(false);
-        setEditingRequest(null);
-        setSelectedRequest(null);
-        setDeletingRequest(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-
-    return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  // Save data without calling setState inside an effect.
-  function saveRequests(
-    updatedRequests: MaintenanceRequest[],
-  ): boolean {
-    setRequests(updatedRequests);
-
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedRequests),
-      );
-
-      setStorageError("");
-      return true;
-    } catch {
-      setStorageError(
-        "Changes are available for this session but could not be saved to browser storage.",
-      );
-
-      return false;
-    }
-  }
-
   // Statistics
+
   const totalRequests = requests.length;
 
   const pendingRequests = requests.filter(
@@ -182,45 +172,49 @@ export default function MaintenancePage() {
   ];
 
   // Search and filtering
-  const searchTerm = search.trim().toLowerCase();
 
-  const filteredRequests = requests.filter((request) => {
-    const matchesSearch = [
-      request.id,
-      request.title,
-      request.property,
-      request.unit,
-      request.description,
-      request.assignedTo,
-      request.category,
-    ].some((value) =>
-      value.toLowerCase().includes(searchTerm),
-    );
+  const searchTerm =
+    search.trim().toLowerCase();
 
-    const matchesProperty =
-      propertyFilter === "All" ||
-      request.property === propertyFilter;
+  const filteredRequests = requests.filter(
+    (request) => {
+      const matchesSearch = [
+        request.id,
+        request.title,
+        request.property,
+        request.unit,
+        request.description,
+        request.assignedTo,
+        request.category,
+      ].some((value) =>
+        value.toLowerCase().includes(searchTerm),
+      );
 
-    const matchesCategory =
-      categoryFilter === "All" ||
-      request.category === categoryFilter;
+      const matchesProperty =
+        propertyFilter === "All" ||
+        request.propertyId === propertyFilter;
 
-    const matchesPriority =
-      priorityFilter === "All" ||
-      request.priority === priorityFilter;
+      const matchesCategory =
+        categoryFilter === "All" ||
+        request.category === categoryFilter;
 
-    const matchesStatus =
-      statusFilter === "All" ||
-      request.status === statusFilter;
+      const matchesPriority =
+        priorityFilter === "All" ||
+        request.priority === priorityFilter;
 
-    return (
-      matchesSearch &&
-      matchesProperty &&
-      matchesCategory &&
-      matchesPriority &&
-      matchesStatus
-    );
-  });
+      const matchesStatus =
+        statusFilter === "All" ||
+        request.status === statusFilter;
+
+      return (
+        matchesSearch &&
+        matchesProperty &&
+        matchesCategory &&
+        matchesPriority &&
+        matchesStatus
+      );
+    },
+  );
 
   const hasFilters =
     search !== "" ||
@@ -237,88 +231,139 @@ export default function MaintenancePage() {
     setStatusFilter("All");
   }
 
+  // Refresh data
+
+  async function handleRefresh() {
+    if (saving || fetching) return;
+
+    await Promise.all([
+      fetchMaintenance(),
+      fetchProperties(),
+    ]);
+  }
+
+  // Open Add form
+
   function handleAdd() {
+    if (!canEdit || saving) return;
+
+    clearError();
+    setNotification("");
     setEditingRequest(null);
+    setSelectedRequest(null);
     setIsFormOpen(true);
   }
 
-  function handleEdit(request: MaintenanceRequest) {
+  // Open Edit form
+
+  function handleEdit(
+    request: MaintenanceRequest,
+  ) {
+    if (!canEdit || saving) return;
+
+    clearError();
+    setNotification("");
     setSelectedRequest(null);
     setEditingRequest(request);
     setIsFormOpen(true);
   }
 
+  // Close form
+
   function handleCloseForm() {
+    if (saving) return;
+
     setIsFormOpen(false);
     setEditingRequest(null);
+    clearError();
   }
 
-  function handleSave(data: MaintenanceFormData) {
-    let saved: boolean;
+  // Create or update using Backend API
 
-    if (editingRequest) {
-      const updatedRequests = requests.map((request) =>
-        request.id === editingRequest.id
-          ? {
-              ...data,
-              id: editingRequest.id,
-            }
-          : request,
-      );
+  async function handleSave(
+    data: MaintenanceFormData,
+  ): Promise<void> {
+    if (!canEdit || saving) return;
 
-      saved = saveRequests(updatedRequests);
+    const isEditing = Boolean(editingRequest);
 
-      setNotification(
-        saved
-          ? "Maintenance request updated successfully."
-          : "",
-      );
-    } else {
-      const newRequest: MaintenanceRequest = {
-        ...data,
-        id:
-          "MNT-" +
-          crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
+    const success = editingRequest
+      ? await editMaintenance(
+          editingRequest.id,
+          data,
+        )
+      : await addMaintenance(data);
 
-      saved = saveRequests([
-        newRequest,
-        ...requests,
-      ]);
+    if (!success) return;
 
-      setNotification(
-        saved
-          ? "Maintenance request created successfully."
-          : "",
-      );
-    }
-
-    clearFilters();
-    handleCloseForm();
-  }
-
-  function handleDelete() {
-    if (!deletingRequest) return;
-
-    const updatedRequests = requests.filter(
-      (request) => request.id !== deletingRequest.id,
+    setNotification(
+      isEditing
+        ? "Maintenance request updated successfully."
+        : "Maintenance request created successfully.",
     );
 
-    const saved = saveRequests(updatedRequests);
+    clearFilters();
+
+    setIsFormOpen(false);
+    setEditingRequest(null);
+
+    clearError();
+  }
+
+  // Open delete confirmation
+
+  function handleDeleteRequest(
+    request: MaintenanceRequest,
+  ) {
+    if (!canDelete || saving) return;
+
+    clearError();
+    setNotification("");
+    setSelectedRequest(null);
+    setDeletingRequest(request);
+  }
+
+  // Cancel deletion
+
+  function handleCancelDelete() {
+    if (saving) return;
+
+    setDeletingRequest(null);
+    clearError();
+  }
+
+  // Delete using Backend API
+
+  async function handleDelete() {
+    if (
+      !canDelete ||
+      !deletingRequest ||
+      saving
+    ) {
+      return;
+    }
+
+    const success =
+      await removeMaintenance(
+        deletingRequest.id,
+      );
+
+    if (!success) return;
 
     setDeletingRequest(null);
     setSelectedRequest(null);
 
     setNotification(
-      saved
-        ? "Maintenance request deleted successfully."
-        : "",
+      "Maintenance request deleted successfully.",
     );
+
+    clearError();
   }
 
   return (
     <div className="space-y-7">
       {/* Page Header */}
+
       <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="mb-2 text-sm font-medium text-[#1D6B55]">
@@ -334,17 +379,40 @@ export default function MaintenancePage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55] sm:w-auto"
-        >
-          <Plus size={19} />
-          Add Request
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={fetching || saving}
+            onClick={() => void handleRefresh()}
+            className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={17}
+              className={
+                fetching ? "animate-spin" : ""
+              }
+            />
+
+            Refresh
+          </button>
+
+          {canEdit && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleAdd}
+              className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55] disabled:opacity-50"
+            >
+              <Plus size={19} />
+
+              Add Request
+            </button>
+          )}
+        </div>
       </section>
 
-      {/* Notification */}
+      {/* Success Notification */}
+
       {notification && (
         <div
           role="status"
@@ -352,6 +420,7 @@ export default function MaintenancePage() {
         >
           <div className="flex items-center gap-2">
             <CheckCircle2 size={19} />
+
             {notification}
           </div>
 
@@ -365,18 +434,58 @@ export default function MaintenancePage() {
         </div>
       )}
 
-      {/* Storage Error */}
-      {storageError && (
+      {/* API Query Error */}
+
+      {queryError && (
         <div
           role="alert"
-          className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
         >
-          <AlertCircle size={20} className="shrink-0" />
-          {storageError}
+          <div className="flex items-center gap-3">
+            <AlertCircle
+              size={20}
+              className="shrink-0"
+            />
+
+            {queryError}
+          </div>
+
+          <button
+            type="button"
+            disabled={fetching}
+            onClick={() => void fetchMaintenance()}
+            className="mt-3 flex items-center gap-2 rounded-lg bg-white px-3 py-2 font-semibold disabled:opacity-50"
+          >
+            <RefreshCw size={16} />
+
+            Retry
+          </button>
         </div>
       )}
 
+      {/* General Mutation Error */}
+
+      {mutationError &&
+        !isFormOpen &&
+        !deletingRequest && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+          >
+            <span>{mutationError}</span>
+
+            <button
+              type="button"
+              onClick={clearError}
+              aria-label="Dismiss error"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+
       {/* Statistics */}
+
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
@@ -392,7 +501,10 @@ export default function MaintenancePage() {
                 </p>
 
                 <p className="mt-3 text-3xl font-bold text-[#123B32]">
-                  {stat.value}
+                  {loading ||
+                  (queryError && requests.length === 0)
+                    ? "—"
+                    : stat.value}
                 </p>
               </div>
 
@@ -409,8 +521,11 @@ export default function MaintenancePage() {
       </section>
 
       {/* Search and Filters */}
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {/* Search */}
+
           <div className="relative">
             <Search
               size={18}
@@ -429,22 +544,37 @@ export default function MaintenancePage() {
             />
           </div>
 
+          {/* Real Property Filter */}
+
           <select
             aria-label="Filter by property"
             value={propertyFilter}
+            disabled={
+              propertiesLoading ||
+              Boolean(propertiesError)
+            }
             onChange={(event) =>
               setPropertyFilter(event.target.value)
             }
             className={filterClass}
           >
-            <option value="All">All Properties</option>
+            <option value="All">
+              {propertiesLoading
+                ? "Loading properties..."
+                : "All Properties"}
+            </option>
 
-            {Object.keys(propertyUnits).map((property) => (
-              <option key={property} value={property}>
-                {property}
+            {properties.map((property) => (
+              <option
+                key={property.id}
+                value={property.id}
+              >
+                {property.name}
               </option>
             ))}
           </select>
+
+          {/* Category Filter */}
 
           <select
             aria-label="Filter by category"
@@ -454,14 +584,23 @@ export default function MaintenancePage() {
             }
             className={filterClass}
           >
-            <option value="All">All Categories</option>
+            <option value="All">
+              All Categories
+            </option>
 
-            {maintenanceCategories.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
+            {maintenanceCategories.map(
+              (category) => (
+                <option
+                  key={category}
+                  value={category}
+                >
+                  {category}
+                </option>
+              ),
+            )}
           </select>
+
+          {/* Priority Filter */}
 
           <select
             aria-label="Filter by priority"
@@ -471,14 +610,23 @@ export default function MaintenancePage() {
             }
             className={filterClass}
           >
-            <option value="All">All Priorities</option>
+            <option value="All">
+              All Priorities
+            </option>
 
-            {maintenancePriorities.map((priority) => (
-              <option key={priority} value={priority}>
-                {priority}
-              </option>
-            ))}
+            {maintenancePriorities.map(
+              (priority) => (
+                <option
+                  key={priority}
+                  value={priority}
+                >
+                  {priority}
+                </option>
+              ),
+            )}
           </select>
+
+          {/* Status Filter */}
 
           <select
             aria-label="Filter by status"
@@ -488,15 +636,34 @@ export default function MaintenancePage() {
             }
             className={filterClass}
           >
-            <option value="All">All Status</option>
+            <option value="All">
+              All Status
+            </option>
 
             {maintenanceStatuses.map((status) => (
-              <option key={status} value={status}>
+              <option
+                key={status}
+                value={status}
+              >
                 {status}
               </option>
             ))}
           </select>
         </div>
+
+        {propertiesError && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-600">
+            <span>{propertiesError}</span>
+
+            <button
+              type="button"
+              onClick={() => void fetchProperties()}
+              className="font-semibold underline"
+            >
+              Retry properties
+            </button>
+          </div>
+        )}
 
         {hasFilters && (
           <button
@@ -509,7 +676,8 @@ export default function MaintenancePage() {
         )}
       </section>
 
-      {/* Results Header */}
+      {/* Results */}
+
       <section className="space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -518,15 +686,20 @@ export default function MaintenancePage() {
             </h2>
 
             <p className="mt-1 text-sm text-slate-400">
-              {filteredRequests.length}{" "}
-              {filteredRequests.length === 1
-                ? "request"
-                : "requests"}{" "}
-              found
+              {loading
+                ? "Loading requests..."
+                : queryError && requests.length === 0
+                  ? "Unable to load requests"
+                  : `${filteredRequests.length} ${
+                      filteredRequests.length === 1
+                        ? "request"
+                        : "requests"
+                    } found`}
             </p>
           </div>
 
           {/* Grid / Table Switch */}
+
           <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
             <button
               type="button"
@@ -562,8 +735,30 @@ export default function MaintenancePage() {
           </div>
         </div>
 
-        {/* Empty State */}
-        {filteredRequests.length === 0 ? (
+        {/* Loading State */}
+
+        {loading ? (
+          <div
+            role="status"
+            className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white py-16"
+          >
+            <LoaderCircle
+              size={36}
+              className="animate-spin text-[#1D6B55]"
+            />
+
+            <p className="mt-4 text-sm text-slate-500">
+              Loading maintenance requests...
+            </p>
+          </div>
+        ) : queryError && requests.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            Unable to load maintenance requests.
+            Please try again.
+          </div>
+        ) : filteredRequests.length === 0 ? (
+          /* Empty State */
+
           <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-200 bg-white px-5 py-16 text-center">
             <div className="rounded-2xl bg-[#E9F4EF] p-5 text-[#1D6B55]">
               <Wrench size={36} />
@@ -576,18 +771,30 @@ export default function MaintenancePage() {
             <p className="mt-2 text-sm text-slate-400">
               {hasFilters
                 ? "Try changing your search or filters."
-                : "Create your first maintenance request."}
+                : canEdit
+                  ? "Create your first maintenance request."
+                  : "No maintenance requests are available."}
             </p>
 
-            <button
-              type="button"
-              onClick={hasFilters ? clearFilters : handleAdd}
-              className="mt-5 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
-            >
-              {hasFilters ? "Clear Filters" : "Add Request"}
-            </button>
+            {(hasFilters || canEdit) && (
+              <button
+                type="button"
+                onClick={
+                  hasFilters
+                    ? clearFilters
+                    : handleAdd
+                }
+                className="mt-5 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
+              >
+                {hasFilters
+                  ? "Clear Filters"
+                  : "Add Request"}
+              </button>
+            )}
           </div>
         ) : viewMode === "grid" ? (
+          /* Grid View */
+
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {filteredRequests.map((request) => (
               <MaintenanceCard
@@ -595,31 +802,41 @@ export default function MaintenancePage() {
                 request={request}
                 onView={setSelectedRequest}
                 onEdit={handleEdit}
-                onDelete={setDeletingRequest}
+                onDelete={handleDeleteRequest}
+                canEdit={canEdit}
+                canDelete={canDelete}
               />
             ))}
           </div>
         ) : (
+          /* Table View */
+
           <MaintenanceTable
             requests={filteredRequests}
             onView={setSelectedRequest}
             onEdit={handleEdit}
-            onDelete={setDeletingRequest}
+            onDelete={handleDeleteRequest}
+            canEdit={canEdit}
+            canDelete={canDelete}
           />
         )}
       </section>
 
       {/* Add / Edit Form */}
-      {isFormOpen && (
+
+      {isFormOpen && canEdit && (
         <MaintenanceForm
           key={editingRequest?.id ?? "new"}
           request={editingRequest}
           onSave={handleSave}
           onClose={handleCloseForm}
+          saving={saving}
+          error={mutationError}
         />
       )}
 
       {/* View Details Modal */}
+
       {selectedRequest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
           <div
@@ -637,14 +854,16 @@ export default function MaintenancePage() {
                   Maintenance Details
                 </h2>
 
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 break-all text-xs text-slate-400">
                   {selectedRequest.id}
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedRequest(null)}
+                onClick={() =>
+                  setSelectedRequest(null)
+                }
                 aria-label="Close details"
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
               >
@@ -666,7 +885,9 @@ export default function MaintenancePage() {
                   <span
                     className={
                       "rounded-full px-3 py-1 text-xs font-semibold " +
-                      statusColors[selectedRequest.status]
+                      statusColors[
+                        selectedRequest.status
+                      ]
                     }
                   >
                     {selectedRequest.status}
@@ -675,7 +896,9 @@ export default function MaintenancePage() {
                   <span
                     className={
                       "rounded-full px-3 py-1 text-xs font-semibold " +
-                      priorityColors[selectedRequest.priority]
+                      priorityColors[
+                        selectedRequest.priority
+                      ]
                     }
                   >
                     {selectedRequest.priority} Priority
@@ -744,20 +967,28 @@ export default function MaintenancePage() {
               <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-5">
                 <button
                   type="button"
-                  onClick={() => setSelectedRequest(null)}
+                  onClick={() =>
+                    setSelectedRequest(null)
+                  }
                   className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600"
                 >
                   Close
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleEdit(selectedRequest)}
-                  className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
-                >
-                  <Pencil size={16} />
-                  Edit Request
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      handleEdit(selectedRequest)
+                    }
+                    className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55] disabled:opacity-50"
+                  >
+                    <Pencil size={16} />
+
+                    Edit Request
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -765,11 +996,13 @@ export default function MaintenancePage() {
       )}
 
       {/* Delete Confirmation */}
-      {deletingRequest && (
+
+      {deletingRequest && canDelete && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
           <div
             role="alertdialog"
             aria-modal="true"
+            aria-busy={saving}
             aria-labelledby="delete-request-title"
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
           >
@@ -785,26 +1018,54 @@ export default function MaintenancePage() {
             </h2>
 
             <p className="mt-3 text-center text-sm leading-relaxed text-slate-500">
-              Are you sure you want to delete{" "}
-              <strong>{deletingRequest.title}</strong>?
-              This action cannot be undone.
+              Are you sure you want to permanently
+              delete{" "}
+              <strong>
+                {deletingRequest.title}
+              </strong>
+              ? This action cannot be undone.
             </p>
+
+            {mutationError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-600"
+              >
+                <AlertCircle
+                  size={18}
+                  className="shrink-0"
+                />
+
+                {mutationError}
+              </div>
+            )}
 
             <div className="mt-6 grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setDeletingRequest(null)}
-                className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                disabled={saving}
+                onClick={handleCancelDelete}
+                className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
               >
                 Cancel
               </button>
 
               <button
                 type="button"
-                onClick={handleDelete}
-                className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700"
+                disabled={saving}
+                onClick={() => void handleDelete()}
+                className="flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
               >
-                Delete Request
+                {saving && (
+                  <LoaderCircle
+                    size={17}
+                    className="animate-spin"
+                  />
+                )}
+
+                {saving
+                  ? "Deleting..."
+                  : "Delete Request"}
               </button>
             </div>
           </div>
@@ -812,6 +1073,7 @@ export default function MaintenancePage() {
       )}
 
       {/* Footer */}
+
       <footer className="border-t border-slate-200 py-5 text-center">
         <p className="text-xs text-slate-400">
           © {new Date().getFullYear()} PropertyCare LK.

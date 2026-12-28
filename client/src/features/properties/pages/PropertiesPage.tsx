@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 
 import {
@@ -13,13 +12,17 @@ import {
   X,
   MapPin,
   Trash2,
+  LoaderCircle,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 
 import PropertyCard from "../components/PropertyCard";
 import PropertyTable from "../components/PropertyTable";
 import PropertyForm from "../components/PropertyForm";
 
-import { mockProperties } from "../data/mockProperties";
+import { useProperties } from "../hooks/useProperties";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 import type {
   Property,
@@ -27,8 +30,12 @@ import type {
 } from "../types/property.types";
 
 export default function PropertiesPage() {
-  const [properties, setProperties] =
-    useState<Property[]>(mockProperties);
+  const { properties, loading, saving, error, fetchProperties,
+    addProperty, editProperty, removeProperty } = useProperties();
+  const { user } = useAuth();
+  const canEdit = user?.role === "admin" || user?.role === "manager";
+  const canDelete = user?.role === "admin";
+  const [actionError, setActionError] = useState("");
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
@@ -108,54 +115,51 @@ export default function PropertiesPage() {
   ];
 
   function handleAdd() {
+    if (!canEdit || saving) return;
+    setActionError("");
+    setMessage("");
     setEditingProperty(undefined);
     setFormOpen(true);
   }
 
   function handleEdit(property: Property) {
+    if (!canEdit || saving) return;
+    setActionError("");
+    setMessage("");
     setSelectedProperty(null);
     setEditingProperty(property);
     setFormOpen(true);
   }
 
-  function handleSave(data: PropertyFormData) {
-    if (editingProperty) {
-      setProperties((previous) =>
-        previous.map((property) =>
-          property.id === editingProperty.id
-            ? { ...data, id: property.id }
-            : property
-        )
-      );
+  function requestDelete(id: string) {
+    if (!canDelete || saving) return;
+    setActionError("");
+    setMessage("");
+    setDeleteId(id);
+  }
 
-      setMessage("Property updated successfully.");
-    } else {
-      const newProperty: Property = {
-        ...data,
-        id: "PR-" + Date.now(),
-      };
-
-      setProperties((previous) => [
-        newProperty,
-        ...previous,
-      ]);
-
-      setMessage("Property added successfully.");
+  async function handleSave(data: PropertyFormData) {
+    if (!canEdit || saving) return;
+    setActionError("");
+    const ok = editingProperty
+      ? await editProperty(editingProperty.id, data)
+      : await addProperty(data);
+    if (!ok) {
+      setActionError("Unable to save property. Please try again.");
+      return;
     }
-
+    setMessage(editingProperty ? "Property updated successfully." : "Property added successfully.");
     setFormOpen(false);
     setEditingProperty(undefined);
   }
 
-  function handleDelete() {
-    if (!deleteId) return;
-
-    setProperties((previous) =>
-      previous.filter(
-        (property) => property.id !== deleteId
-      )
-    );
-
+  async function handleDelete() {
+    if (!deleteId || !canDelete || saving) return;
+    setActionError("");
+    if (!(await removeProperty(deleteId))) {
+      setActionError("Unable to delete property. Please try again.");
+      return;
+    }
     setDeleteId(null);
     setMessage("Property deleted successfully.");
   }
@@ -184,6 +188,8 @@ export default function PropertiesPage() {
         <button
           type="button"
           onClick={handleAdd}
+          disabled={!canEdit || saving || loading}
+          title={!canEdit ? "Admin or manager access required" : undefined}
           className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55]"
         >
           <Plus size={19} />
@@ -214,6 +220,16 @@ export default function PropertiesPage() {
         </div>
       )}
 
+      {error && !formOpen && !deleteId && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle size={19} />
+          <span className="flex-1">{error}</span>
+          <button type="button" disabled={saving} onClick={() => void fetchProperties()} className="flex items-center gap-2 font-semibold">
+            <RefreshCw size={16} /> Retry
+          </button>
+        </div>
+      )}
+
       {/* Statistics */}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -234,7 +250,7 @@ export default function PropertiesPage() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-[#123B32]">
-                    {stat.value}
+                    {loading || (error && properties.length === 0) ? "—" : stat.value}
                   </p>
                 </div>
 
@@ -357,7 +373,7 @@ export default function PropertiesPage() {
           </h2>
 
           <p className="mt-1 text-sm text-slate-400">
-            {filteredProperties.length} properties found
+            {loading ? "Loading properties..." : `${filteredProperties.length} properties found`}
           </p>
         </div>
 
@@ -381,7 +397,13 @@ export default function PropertiesPage() {
 
       {/* Property Listing */}
 
-      {filteredProperties.length === 0 ? (
+      {loading ? (
+        <div role="status" className="flex min-h-72 items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white text-[#123B32]">
+          <LoaderCircle className="animate-spin" size={25} /> Loading properties...
+        </div>
+      ) : error && properties.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">Property data is unavailable. Use Retry above.</div>
+      ) : filteredProperties.length === 0 ? (
 
         <div className="flex min-h-72 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-center">
 
@@ -394,7 +416,7 @@ export default function PropertiesPage() {
           </h3>
 
           <p className="mt-2 text-sm text-slate-400">
-            Try changing your search or filters.
+            {properties.length === 0 ? "Add your first property to get started." : "Try changing your search or filters."}
           </p>
 
         </div>
@@ -411,7 +433,7 @@ export default function PropertiesPage() {
                 properties={filteredProperties}
                 onView={setSelectedProperty}
                 onEdit={handleEdit}
-                onDelete={setDeleteId}
+                onDelete={requestDelete}
               />
             </div>
           )}
@@ -430,7 +452,7 @@ export default function PropertiesPage() {
                 property={property}
                 onView={setSelectedProperty}
                 onEdit={handleEdit}
-                onDelete={setDeleteId}
+                onDelete={requestDelete}
               />
             ))}
           </div>
@@ -445,6 +467,8 @@ export default function PropertiesPage() {
         <PropertyForm
           property={editingProperty}
           onSave={handleSave}
+          saving={saving}
+          error={actionError ? error || actionError : null}
           onClose={() => {
             setFormOpen(false);
             setEditingProperty(undefined);
@@ -549,6 +573,7 @@ export default function PropertiesPage() {
             <button
               type="button"
               onClick={() => handleEdit(selectedProperty)}
+              disabled={!canEdit || saving}
               className="mt-6 w-full rounded-xl bg-[#123B32] py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
             >
               Edit Property
@@ -586,13 +611,17 @@ export default function PropertiesPage() {
 
             <p className="mt-3 text-center text-sm text-slate-500">
               Are you sure you want to delete this property?
-              This action cannot be undone in the current session.
+              This permanently deletes the property from the database.
             </p>
 
+            {actionError && (
+              <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error || actionError}</p>
+            )}
             <div className="mt-6 grid grid-cols-2 gap-3">
 
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setDeleteId(null)}
                 className="rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
@@ -601,10 +630,11 @@ export default function PropertiesPage() {
 
               <button
                 type="button"
-                onClick={handleDelete}
+                disabled={saving || !canDelete}
+                onClick={() => void handleDelete()}
                 className="rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-700"
               >
-                Delete
+                {saving ? "Deleting..." : "Delete"}
               </button>
 
             </div>

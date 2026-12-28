@@ -13,46 +13,29 @@ import {
   Trash2,
   AlertTriangle,
   Pencil,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
 
 import ContractorCard from "../components/ContractorCard";
 import ContractorTable from "../components/ContractorTable";
 import ContractorForm from "../components/ContractorForm";
 
-import {
-  mockContractors,
-  contractorStatuses,
-  contractorSpecializations,
-} from "../data/mockContractors";
+import { CONTRACTOR_STATUSES, CONTRACTOR_SPECIALIZATIONS } from "../constants/contractor.constants";
+import { useContractors } from "../hooks/useContractors";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 import type {
   Contractor,
   ContractorFormData,
 } from "../types/contractor.types";
 
-const STORAGE_KEY = "propertycare-contractors";
-
-function loadContractors(): Contractor[] {
-  try {
-    const storedData = localStorage.getItem(STORAGE_KEY);
-
-    if (storedData) {
-      const parsedData = JSON.parse(storedData);
-
-      if (Array.isArray(parsedData)) {
-        return parsedData;
-      }
-    }
-  } catch {
-    return mockContractors;
-  }
-
-  return mockContractors;
-}
-
 export default function ContractorsPage() {
-  const [contractors, setContractors] =
-    useState<Contractor[]>(loadContractors);
+  const { user } = useAuth();
+  const canEdit = user?.role === "admin" || user?.role === "manager";
+  const canDelete = user?.role === "admin";
+  const { contractors, loading, fetching, saving, queryError, mutationError,
+    clearError, fetchContractors, addContractor, editContractor, removeContractor } = useContractors();
 
   const [search, setSearch] = useState("");
   const [specializationFilter, setSpecializationFilter] =
@@ -76,7 +59,7 @@ export default function ContractorsPage() {
     useState<Contractor | null>(null);
 
   const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
+
 
   /* Notification Timer */
   useEffect(() => {
@@ -89,126 +72,53 @@ export default function ContractorsPage() {
     return () => window.clearTimeout(timer);
   }, [notification]);
 
-  /* Escape Key */
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsFormOpen(false);
-        setEditingContractor(null);
-        setSelectedContractor(null);
-        setDeletingContractor(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-
-    return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  /* Save Data */
-  function saveContractors(updatedContractors: Contractor[]) {
-    setContractors(updatedContractors);
-
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedContractors),
-      );
-
-      setStorageError("");
-      return true;
-    } catch {
-      setStorageError(
-        "Changes could not be saved to browser storage. They may be lost after refreshing.",
-      );
-
-      return false;
-    }
-  }
-
-  /* Add Contractor */
   function handleAdd() {
+    if (!canEdit || saving) return;
+    clearError();
     setEditingContractor(null);
     setIsFormOpen(true);
   }
 
-  /* Edit Contractor */
   function handleEdit(contractor: Contractor) {
+    if (!canEdit || saving) return;
+    clearError();
     setSelectedContractor(null);
     setEditingContractor(contractor);
     setIsFormOpen(true);
   }
 
-  /* Close Form */
   function handleCloseForm() {
+    if (saving) return;
+    clearError();
     setIsFormOpen(false);
     setEditingContractor(null);
   }
 
-  /* Create or Update */
-  function handleSave(data: ContractorFormData) {
-    if (editingContractor) {
-      const updatedContractors = contractors.map(
-        (contractor) =>
-          contractor.id === editingContractor.id
-            ? {
-                ...data,
-                id: editingContractor.id,
-              }
-            : contractor,
-      );
-
-      const saved = saveContractors(updatedContractors);
-
-      setNotification(
-        saved
-          ? "Contractor updated successfully."
-          : "Contractor updated for this session only.",
-      );
-    } else {
-      const newContractor: Contractor = {
-        ...data,
-        id:
-          "CON-" +
-          crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
-
-      const saved = saveContractors([
-        newContractor,
-        ...contractors,
-      ]);
-
-      setNotification(
-        saved
-          ? "Contractor registered successfully."
-          : "Contractor added for this session only.",
-      );
-    }
-
-    handleCloseForm();
+  async function handleSave(data: ContractorFormData): Promise<boolean> {
+    if (!canEdit || saving) return false;
+    const success = editingContractor
+      ? await editContractor(editingContractor.id, data)
+      : await addContractor(data);
+    if (!success) return false;
+    setNotification(editingContractor ? "Contractor updated successfully." : "Contractor registered successfully.");
+    setIsFormOpen(false);
+    setEditingContractor(null);
+    handleClearFilters();
+    return true;
   }
 
-  /* Delete Contractor */
-  function handleDelete() {
-    if (!deletingContractor) return;
+  function handleRequestDelete(contractor: Contractor) {
+    if (!canDelete || saving) return;
+    clearError();
+    setDeletingContractor(contractor);
+  }
 
-    const updatedContractors = contractors.filter(
-      (contractor) =>
-        contractor.id !== deletingContractor.id,
-    );
-
-    const saved = saveContractors(updatedContractors);
-
+  async function handleDelete() {
+    if (!canDelete || !deletingContractor || saving) return;
+    if (!(await removeContractor(deletingContractor.id))) return;
     setDeletingContractor(null);
     setSelectedContractor(null);
-
-    setNotification(
-      saved
-        ? "Contractor deleted successfully."
-        : "Contractor removed for this session only.",
-    );
+    setNotification("Contractor deleted successfully.");
   }
 
   /* Clear Filters */
@@ -311,25 +221,22 @@ export default function ContractorsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55]"
-        >
-          <Plus size={18} />
-          Add Contractor
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={fetching || saving} onClick={() => void fetchContractors()} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-[#1D6B55] disabled:opacity-50">
+            <RefreshCw size={17} className={fetching ? "animate-spin" : ""} /> Refresh
+          </button>
+          {canEdit && (
+            <button type="button" disabled={saving} onClick={handleAdd} className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              <Plus size={18} /> Add Contractor
+            </button>
+          )}
+        </div>
       </section>
 
-      {/* Storage Error */}
-      {storageError && (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
-        >
-          <AlertTriangle size={20} className="shrink-0" />
-
-          <p>{storageError}</p>
+      {queryError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertTriangle size={20} /> <p>{queryError}</p>
+          <button type="button" disabled={fetching} onClick={() => void fetchContractors()} className="font-semibold underline">Retry</button>
         </div>
       )}
 
@@ -350,7 +257,7 @@ export default function ContractorsPage() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-[#123B32]">
-                    {stat.value}
+                    {loading || queryError ? "—" : stat.value}
                   </p>
                 </div>
 
@@ -402,7 +309,7 @@ export default function ContractorsPage() {
               All Specializations
             </option>
 
-            {contractorSpecializations.map((item) => (
+            {CONTRACTOR_SPECIALIZATIONS.map((item) => (
               <option key={item} value={item}>
                 {item}
               </option>
@@ -420,7 +327,7 @@ export default function ContractorsPage() {
           >
             <option value="All">All Status</option>
 
-            {contractorStatuses.map((status) => (
+            {CONTRACTOR_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {status}
               </option>
@@ -493,7 +400,9 @@ export default function ContractorsPage() {
         </div>
 
         {/* Empty State */}
-        {filteredContractors.length === 0 ? (
+        {loading ? (
+          <div role="status" className="flex justify-center gap-3 rounded-2xl bg-white p-12 text-[#1D6B55]"><Loader2 className="animate-spin" /> Loading contractors...</div>
+        ) : queryError ? null : filteredContractors.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E9F4EF] text-[#1D6B55]">
               <Users size={30} />
@@ -506,9 +415,10 @@ export default function ContractorsPage() {
             <p className="mt-2 text-sm text-slate-500">
               {hasFilters
                 ? "Try changing your search or filters."
-                : "Register your first contractor to get started."}
+                : canEdit ? "Register your first contractor to get started." : "No contractors have been registered."}
             </p>
 
+            {(hasFilters || canEdit) && (
             <button
               type="button"
               onClick={
@@ -522,6 +432,7 @@ export default function ContractorsPage() {
                 ? "Clear Filters"
                 : "Add Contractor"}
             </button>
+            )}
           </div>
         ) : viewMode === "grid" ? (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 2xl:grid-cols-3">
@@ -531,7 +442,9 @@ export default function ContractorsPage() {
                 contractor={contractor}
                 onView={setSelectedContractor}
                 onEdit={handleEdit}
-                onDelete={setDeletingContractor}
+                onDelete={handleRequestDelete}
+                canEdit={canEdit && !saving}
+                canDelete={canDelete && !saving}
               />
             ))}
           </div>
@@ -540,18 +453,22 @@ export default function ContractorsPage() {
             contractors={filteredContractors}
             onView={setSelectedContractor}
             onEdit={handleEdit}
-            onDelete={setDeletingContractor}
+            onDelete={handleRequestDelete}
+                canEdit={canEdit && !saving}
+                canDelete={canDelete && !saving}
           />
         )}
       </section>
 
       {/* Add / Edit Form */}
-      {isFormOpen && (
+      {isFormOpen && canEdit && (
         <ContractorForm
           key={editingContractor?.id ?? "new"}
           contractor={editingContractor}
           onSave={handleSave}
           onClose={handleCloseForm}
+          saving={saving}
+          error={mutationError}
         />
       )}
 
@@ -700,6 +617,7 @@ export default function ContractorsPage() {
                   Close
                 </button>
 
+                {canEdit && (
                 <button
                   type="button"
                   onClick={() =>
@@ -710,6 +628,7 @@ export default function ContractorsPage() {
                   <Pencil size={17} />
                   Edit Contractor
                 </button>
+                )}
               </div>
             </div>
           </div>
@@ -717,7 +636,7 @@ export default function ContractorsPage() {
       )}
 
       {/* Delete Confirmation */}
-      {deletingContractor && (
+      {deletingContractor && canDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
           <div
             role="alertdialog"
@@ -748,13 +667,13 @@ export default function ContractorsPage() {
               ? This action cannot be undone.
             </p>
 
+            {mutationError && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{mutationError}</p>}
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 autoFocus
-                onClick={() =>
-                  setDeletingContractor(null)
-                }
+                disabled={saving}
+                onClick={() => { clearError(); setDeletingContractor(null); }}
                 className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
@@ -762,11 +681,12 @@ export default function ContractorsPage() {
 
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleDelete}
                 className="flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
               >
-                <Trash2 size={17} />
-                Delete Contractor
+                {saving ? <Loader2 size={17} className="animate-spin" /> : <Trash2 size={17} />}
+                {saving ? "Deleting..." : "Delete Contractor"}
               </button>
             </div>
           </div>
@@ -779,17 +699,10 @@ export default function ContractorsPage() {
           role="status"
           className="fixed bottom-5 right-5 z-60 flex max-w-[calc(100%-2.5rem)] items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg"
         >
-          {storageError ? (
-            <AlertTriangle
-              size={22}
-              className="shrink-0 text-amber-600"
-            />
-          ) : (
-            <CheckCircle2
+          <CheckCircle2
               size={22}
               className="shrink-0 text-emerald-600"
             />
-          )}
 
           <p className="text-sm font-semibold text-slate-700">
             {notification}

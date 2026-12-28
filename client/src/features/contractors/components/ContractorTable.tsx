@@ -13,6 +13,8 @@ import type {
 
 interface ContractorTableProps {
   contractors: Contractor[];
+  canEdit: boolean;
+  canDelete: boolean;
   onView: (contractor: Contractor) => void;
   onEdit: (contractor: Contractor) => void;
   onDelete: (contractor: Contractor) => void;
@@ -26,6 +28,8 @@ const statusColors: Record<ContractorStatus, string> = {
 
 export default function ContractorTable({
   contractors,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -71,7 +75,7 @@ export default function ContractorTable({
                       </p>
 
                       <p className="mt-1 text-xs text-slate-400">
-                        {contractor.id}
+                        #{contractor.id.slice(-8).toUpperCase()}
                       </p>
                     </div>
                   </div>
@@ -129,6 +133,7 @@ export default function ContractorTable({
                       <Eye size={17} />
                     </button>
 
+                    {canEdit && (
                     <button
                       type="button"
                       aria-label="Edit contractor"
@@ -138,7 +143,9 @@ export default function ContractorTable({
                     >
                       <Pencil size={17} />
                     </button>
+                    )}
 
+                    {canDelete && (
                     <button
                       type="button"
                       aria-label="Delete contractor"
@@ -148,6 +155,7 @@ export default function ContractorTable({
                     >
                       <Trash2 size={17} />
                     </button>
+                    )}
                   </div>
                 </td>
               </tr>

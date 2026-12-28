@@ -1,8 +1,13 @@
-
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { FormEvent } from "react";
 
-import { Building2, X, Save } from "lucide-react";
+import {
+  Building2,
+  X,
+  Save,
+  LoaderCircle,
+  AlertCircle,
+} from "lucide-react";
 
 import type {
   Property,
@@ -13,12 +18,14 @@ import type {
 
 interface PropertyFormProps {
   property?: Property;
-  onSave: (data: PropertyFormData) => void;
+  onSave: (data: PropertyFormData) => void | Promise<void>;
   onClose: () => void;
+  saving?: boolean;
+  error?: string | null;
 }
 
 const inputClass =
-  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#E9F4EF]";
+  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#E9F4EF] disabled:cursor-not-allowed disabled:bg-slate-50";
 
 const labelClass =
   "block text-sm font-semibold text-slate-700";
@@ -27,6 +34,8 @@ export default function PropertyForm({
   property,
   onSave,
   onClose,
+  saving = false,
+  error = null,
 }: PropertyFormProps) {
   const [form, setForm] = useState<PropertyFormData>({
     name: property?.name ?? "",
@@ -39,26 +48,95 @@ export default function PropertyForm({
     owner: property?.owner ?? "",
   });
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const [validationError, setValidationError] =
+    useState("");
+
+  const [submitting, setSubmitting] =
+    useState(false);
+
+  const submitLock = useRef(false);
+
+  const busy = saving || submitting;
+
+  function updateField<K extends keyof PropertyFormData>(
+    field: K,
+    value: PropertyFormData[K]
+  ) {
+    setValidationError("");
+
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  }
+
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
-    if (
-      !form.name.trim() ||
-      !form.address.trim() ||
-      !form.city.trim() ||
-      !form.owner.trim()
-    ) {
-      return;
-    }
+    if (busy || submitLock.current) return;
 
-    onSave({
+    setValidationError("");
+
+    const data: PropertyFormData = {
       ...form,
       name: form.name.trim(),
       address: form.address.trim(),
       city: form.city.trim(),
       owner: form.owner.trim(),
-    });
+    };
+
+    if (
+      !data.name ||
+      !data.address ||
+      !data.city ||
+      !data.owner
+    ) {
+      setValidationError(
+        "Please complete all required fields."
+      );
+      return;
+    }
+
+    if (
+      !Number.isInteger(data.units) ||
+      data.units < 1
+    ) {
+      setValidationError(
+        "Number of units must be a positive whole number."
+      );
+      return;
+    }
+
+    if (
+      !Number.isFinite(data.monthlyRent) ||
+      data.monthlyRent < 0
+    ) {
+      setValidationError(
+        "Monthly rent must be zero or greater."
+      );
+      return;
+    }
+
+    submitLock.current = true;
+    setSubmitting(true);
+
+    try {
+      await onSave(data);
+    } catch (saveError) {
+      setValidationError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save property. Please try again."
+      );
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
+    }
   }
+
+  const displayError = validationError || error;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
@@ -67,8 +145,11 @@ export default function PropertyForm({
         role="dialog"
         aria-modal="true"
         aria-labelledby="property-form-title"
+        aria-busy={busy}
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
       >
+
+        {/* Modal Header */}
 
         <div className="flex items-center justify-between border-b border-slate-100 p-6">
 
@@ -95,18 +176,42 @@ export default function PropertyForm({
 
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             aria-label="Close form"
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={22} />
           </button>
 
         </div>
 
+        {/* Property Form */}
+
         <form onSubmit={handleSubmit}>
 
-          <div className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
+          {/* Error Message */}
+
+          {displayError && (
+            <div
+              role="alert"
+              className="mx-6 mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            >
+              <AlertCircle
+                size={19}
+                className="shrink-0"
+              />
+
+              <span>{displayError}</span>
+            </div>
+          )}
+
+          <fieldset
+            disabled={busy}
+            className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2"
+          >
+
+            {/* Property Name */}
 
             <label className={labelClass + " sm:col-span-2"}>
               Property Name
@@ -116,14 +221,13 @@ export default function PropertyForm({
                 value={form.name}
                 placeholder="Enter property name"
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    name: event.target.value,
-                  })
+                  updateField("name", event.target.value)
                 }
                 className={inputClass}
               />
             </label>
+
+            {/* Property Type */}
 
             <label className={labelClass}>
               Property Type
@@ -131,10 +235,10 @@ export default function PropertyForm({
               <select
                 value={form.type}
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    type: event.target.value as PropertyType,
-                  })
+                  updateField(
+                    "type",
+                    event.target.value as PropertyType
+                  )
                 }
                 className={inputClass}
               >
@@ -146,16 +250,18 @@ export default function PropertyForm({
               </select>
             </label>
 
+            {/* Status */}
+
             <label className={labelClass}>
               Status
 
               <select
                 value={form.status}
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    status: event.target.value as PropertyStatus,
-                  })
+                  updateField(
+                    "status",
+                    event.target.value as PropertyStatus
+                  )
                 }
                 className={inputClass}
               >
@@ -165,6 +271,8 @@ export default function PropertyForm({
               </select>
             </label>
 
+            {/* Address */}
+
             <label className={labelClass + " sm:col-span-2"}>
               Address
 
@@ -173,14 +281,13 @@ export default function PropertyForm({
                 value={form.address}
                 placeholder="Enter property address"
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    address: event.target.value,
-                  })
+                  updateField("address", event.target.value)
                 }
                 className={inputClass}
               />
             </label>
+
+            {/* City */}
 
             <label className={labelClass}>
               City
@@ -190,14 +297,13 @@ export default function PropertyForm({
                 value={form.city}
                 placeholder="Enter city"
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    city: event.target.value,
-                  })
+                  updateField("city", event.target.value)
                 }
                 className={inputClass}
               />
             </label>
+
+            {/* Owner */}
 
             <label className={labelClass}>
               Owner Name
@@ -207,14 +313,13 @@ export default function PropertyForm({
                 value={form.owner}
                 placeholder="Enter owner name"
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    owner: event.target.value,
-                  })
+                  updateField("owner", event.target.value)
                 }
                 className={inputClass}
               />
             </label>
+
+            {/* Number of Units */}
 
             <label className={labelClass}>
               Number of Units
@@ -224,16 +329,22 @@ export default function PropertyForm({
                 type="number"
                 min={1}
                 step={1}
-                value={form.units}
+                value={
+                  Number.isNaN(form.units)
+                    ? ""
+                    : form.units
+                }
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    units: Number(event.target.value),
-                  })
+                  updateField(
+                    "units",
+                    event.target.valueAsNumber
+                  )
                 }
                 className={inputClass}
               />
             </label>
+
+            {/* Monthly Rent */}
 
             <label className={labelClass}>
               Monthly Rent (LKR)
@@ -243,35 +354,60 @@ export default function PropertyForm({
                 type="number"
                 min={0}
                 step="0.01"
-                value={form.monthlyRent}
+                value={
+                  Number.isNaN(form.monthlyRent)
+                    ? ""
+                    : form.monthlyRent
+                }
                 onChange={(event) =>
-                  setForm({
-                    ...form,
-                    monthlyRent: Number(event.target.value),
-                  })
+                  updateField(
+                    "monthlyRent",
+                    event.target.valueAsNumber
+                  )
                 }
                 className={inputClass}
               />
             </label>
 
-          </div>
+          </fieldset>
+
+          {/* Form Actions */}
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 p-6">
 
             <button
               type="button"
+              disabled={busy}
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
+              disabled={busy}
+              className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Save size={17} />
-              {property ? "Save Changes" : "Add Property"}
+
+              {busy ? (
+                <>
+                  <LoaderCircle
+                    size={17}
+                    className="animate-spin"
+                  />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Save size={17} />
+
+                  {property
+                    ? "Save Changes"
+                    : "Add Property"}
+                </>
+              )}
+
             </button>
 
           </div>
@@ -279,6 +415,7 @@ export default function PropertyForm({
         </form>
 
       </div>
+
     </div>
   );
 }
