@@ -10,6 +10,7 @@ import propertyRoutes from "./modules/properties/property.routes.js";
 import unitRoutes from "./modules/units/unit.routes.js";
 import maintenanceRoutes from "./modules/maintenance/maintenance.routes.js";
 import contractorRoutes from "./modules/contractors/contractor.routes.js";
+import quotationRoutes from "./modules/quotations/quotation.routes.js";
 
 import { env } from "./config/env.js";
 
@@ -147,6 +148,8 @@ app.use(
   "/api/contractors",
   contractorRoutes,
 );
+
+app.use("/api/quotations", quotationRoutes);
 
 // 404 middleware
 

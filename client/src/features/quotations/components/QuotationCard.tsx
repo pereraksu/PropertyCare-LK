@@ -1,4 +1,3 @@
-
 import {
   FileText,
   Building2,
@@ -13,6 +12,8 @@ import type { Quotation } from "../types/quotation.types";
 
 interface QuotationCardProps {
   quotation: Quotation;
+  canEdit: boolean;
+  canDelete: boolean;
   onView: (quotation: Quotation) => void;
   onEdit: (quotation: Quotation) => void;
   onDelete: (quotation: Quotation) => void;
@@ -26,6 +27,8 @@ const statusStyles = {
 
 export default function QuotationCard({
   quotation,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -41,7 +44,7 @@ export default function QuotationCard({
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-slate-400">
-            {quotation.id}
+            {`#${quotation.id.slice(-8).toUpperCase()}`}
           </span>
 
           <span
@@ -116,7 +119,7 @@ export default function QuotationCard({
 
           <div className="flex items-center gap-2">
 
-            <button
+            {canEdit && (<button
               type="button"
               onClick={() => onEdit(quotation)}
               aria-label="Edit quotation"
@@ -124,9 +127,9 @@ export default function QuotationCard({
               className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
             >
               <Pencil size={17} />
-            </button>
+            </button>)}
 
-            <button
+            {canDelete && (<button
               type="button"
               onClick={() => onDelete(quotation)}
               aria-label="Delete quotation"
@@ -134,7 +137,7 @@ export default function QuotationCard({
               className="rounded-lg p-2 text-red-500 hover:bg-red-50"
             >
               <Trash2 size={17} />
-            </button>
+            </button>)}
 
           </div>
         </div>

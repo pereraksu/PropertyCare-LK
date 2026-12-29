@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 import type {
@@ -14,6 +13,8 @@ import type {
 import Property from "../properties/property.model.js";
 
 import Unit from "../units/unit.model.js";
+
+import Quotation from "../quotations/quotation.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
@@ -418,6 +419,19 @@ export async function updateMaintenance(
     input.propertyId ??
     existing.propertyId.toString();
 
+  if (!existing.propertyId.equals(propertyId)) {
+    const hasQuotations = await Quotation.exists({
+      maintenanceRequestId: existing._id,
+    });
+
+    if (hasQuotations) {
+      throw new ApiError(
+        409,
+        "Cannot transfer this maintenance request because it has quotations.",
+      );
+    }
+  }
+
   const unitId =
     input.unitId !== undefined
       ? input.unitId
@@ -480,6 +494,23 @@ export async function deleteMaintenance(
     id,
     "maintenance request ID",
   );
+
+  const existing = await Maintenance.findById(id);
+
+  if (!existing) {
+    throw new ApiError(404, "Maintenance request not found.");
+  }
+
+  const hasQuotations = await Quotation.exists({
+    maintenanceRequestId: existing._id,
+  });
+
+  if (hasQuotations) {
+    throw new ApiError(
+      409,
+      "Cannot delete this maintenance request because it has quotations.",
+    );
+  }
 
   const request =
     await Maintenance.findByIdAndDelete(id);

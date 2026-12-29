@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 
 import {
@@ -26,7 +25,8 @@ import QuotationCard from "../components/QuotationCard";
 import QuotationTable from "../components/QuotationTable";
 import QuotationForm from "../components/QuotationForm";
 
-import { mockQuotations } from "../data/mockQuotations";
+import { useQuotations } from "../hooks/useQuotations";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 import type {
   Quotation,
@@ -34,7 +34,6 @@ import type {
   QuotationStatus,
 } from "../types/quotation.types";
 
-const STORAGE_KEY = "propertycare-quotations-v1";
 
 const statusStyles = {
   Pending: "bg-amber-50 text-amber-700",
@@ -45,27 +44,11 @@ const statusStyles = {
 const filterClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none focus:border-[#1D6B55]";
 
-function loadQuotations(): Quotation[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-
-    if (stored) {
-      const parsed = JSON.parse(stored);
-
-      if (Array.isArray(parsed)) {
-        return parsed as Quotation[];
-      }
-    }
-  } catch {
-    return mockQuotations;
-  }
-
-  return mockQuotations;
-}
-
 export default function QuotationsPage() {
-  const [quotations, setQuotations] =
-    useState<Quotation[]>(loadQuotations);
+  const { quotations, loading, fetching, saving, queryError, mutationError, clearError, fetchQuotations, addQuotation, editQuotation, removeQuotation } = useQuotations();
+  const { user } = useAuth();
+  const canEdit = user?.role === "admin" || user?.role === "manager";
+  const canDelete = user?.role === "admin";
 
   const [search, setSearch] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("All");
@@ -87,7 +70,6 @@ export default function QuotationsPage() {
     useState<Quotation | null>(null);
 
   const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
 
   /* Notification Timer */
   useEffect(() => {
@@ -99,42 +81,6 @@ export default function QuotationsPage() {
 
     return () => window.clearTimeout(timer);
   }, [notification]);
-
-  /* Escape Key */
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-
-      setIsFormOpen(false);
-      setEditingQuotation(null);
-      setSelectedQuotation(null);
-      setDeletingQuotation(null);
-    }
-
-    window.addEventListener("keydown", handleEscape);
-
-    return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  /* Save Data */
-  function saveQuotations(updatedQuotations: Quotation[]) {
-    setQuotations(updatedQuotations);
-
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedQuotations),
-      );
-
-      setStorageError("");
-    } catch {
-      setStorageError(
-        "Changes could not be saved to browser storage.",
-      );
-    }
-  }
 
   /* Statistics */
   const stats = [
@@ -241,6 +187,8 @@ export default function QuotationsPage() {
 
   /* Open Add Form */
   function handleAdd() {
+    if (!canEdit || saving) return;
+    clearError();
     setSelectedQuotation(null);
     setEditingQuotation(null);
     setIsFormOpen(true);
@@ -248,6 +196,8 @@ export default function QuotationsPage() {
 
   /* Open Edit Form */
   function handleEdit(quotation: Quotation) {
+    if (!canEdit || saving) return;
+    clearError();
     setSelectedQuotation(null);
     setEditingQuotation(quotation);
     setIsFormOpen(true);
@@ -255,81 +205,29 @@ export default function QuotationsPage() {
 
   /* Close Form */
   function handleCloseForm() {
+    if (saving) return;
+    clearError();
     setIsFormOpen(false);
     setEditingQuotation(null);
   }
 
-  /* Add and Update */
-  function handleSave(data: QuotationFormData) {
-    if (editingQuotation) {
-      const updatedQuotations = quotations.map(
-        (quotation) =>
-          quotation.id === editingQuotation.id
-            ? {
-                ...data,
-                id: editingQuotation.id,
-              }
-            : quotation,
-      );
-
-      saveQuotations(updatedQuotations);
-
-      setNotification("Quotation updated successfully.");
-    } else {
-      const newQuotation: Quotation = {
-        ...data,
-        id:
-          "QUO-" +
-          crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
-
-      saveQuotations([newQuotation, ...quotations]);
-
-      setNotification("Quotation added successfully.");
-    }
-
-    handleCloseForm();
+  async function handleSave(data: QuotationFormData) {
+    if (!canEdit || saving) return false;
+    const ok = editingQuotation ? await editQuotation(editingQuotation.id, data) : await addQuotation(data);
+    if (ok) { setNotification(editingQuotation ? "Quotation updated successfully." : "Quotation added successfully."); setIsFormOpen(false); setEditingQuotation(null); clearFilters(); }
+    return ok;
   }
-
-  /* Delete */
-  function handleDelete() {
-    if (!deletingQuotation) return;
-
-    const updatedQuotations = quotations.filter(
-      (quotation) => quotation.id !== deletingQuotation.id,
-    );
-
-    saveQuotations(updatedQuotations);
-
-    setDeletingQuotation(null);
-    setSelectedQuotation(null);
-
-    setNotification("Quotation deleted successfully.");
+  function openDelete(quotation: Quotation) {
+    if (!canDelete || saving) return;
+    clearError(); setDeletingQuotation(quotation);
   }
-
-  /* Approve or Reject */
-  function handleStatusChange(
-    quotation: Quotation,
-    status: QuotationStatus,
-  ) {
-    const updatedQuotation: Quotation = {
-      ...quotation,
-      status,
-    };
-
-    const updatedQuotations = quotations.map((item) =>
-      item.id === quotation.id
-        ? updatedQuotation
-        : item,
-    );
-
-    saveQuotations(updatedQuotations);
-
-    setSelectedQuotation(updatedQuotation);
-
-    setNotification(
-      `Quotation ${status.toLowerCase()} successfully.`,
-    );
+  async function handleDelete() {
+    if (!canDelete || saving || !deletingQuotation) return;
+    if (await removeQuotation(deletingQuotation.id)) { setDeletingQuotation(null); setSelectedQuotation(null); setNotification("Quotation deleted successfully."); }
+  }
+  async function handleStatusChange(quotation: Quotation, status: QuotationStatus) {
+    if (!canEdit || saving || quotation.status !== "Pending") return;
+    if (await editQuotation(quotation.id, { status })) { setSelectedQuotation(null); setNotification(`Quotation ${status.toLowerCase()} successfully.`); }
   }
 
   return (
@@ -375,39 +273,19 @@ export default function QuotationsPage() {
           </p>
         </div>
 
-        <button
+        {canEdit && (<button
           type="button"
           onClick={handleAdd}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55] sm:w-auto"
         >
           <Plus size={19} />
           Add Quotation
-        </button>
+        </button>)}
 
       </section>
 
-      {/* Storage Error */}
-      {storageError && (
-        <div
-          role="alert"
-          className="flex items-center gap-3 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-600"
-        >
-          <AlertCircle size={20} className="shrink-0" />
-
-          <span className="flex-1">
-            {storageError}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setStorageError("")}
-            aria-label="Dismiss storage error"
-          >
-            <X size={18} />
-          </button>
-        </div>
-      )}
-
+      {(queryError || (mutationError && !isFormOpen)) && <div role="alert" className="flex gap-3 rounded-xl bg-red-50 p-4 text-red-600"><AlertCircle size={20}/>{queryError || mutationError}<button type="button" onClick={() => void fetchQuotations()}>Retry</button></div>}
+      <button type="button" disabled={fetching || saving} onClick={() => void fetchQuotations()} className="text-sm font-semibold text-[#1D6B55]">{fetching ? "Refreshing..." : "Refresh quotations"}</button>
       {/* Statistics Cards */}
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
 
@@ -631,7 +509,7 @@ export default function QuotationsPage() {
         </div>
 
         {/* Empty State */}
-        {filteredQuotations.length === 0 ? (
+        {loading ? <p role="status">Loading quotations...</p> : queryError ? <p>Unable to load quotations.</p> : filteredQuotations.length === 0 ? (
 
           <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
 
@@ -651,6 +529,7 @@ export default function QuotationsPage() {
 
             <button
               type="button"
+              disabled={!hasFilters && !canEdit}
               onClick={hasFilters ? clearFilters : handleAdd}
               className="mt-5 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
             >
@@ -671,7 +550,9 @@ export default function QuotationsPage() {
                 quotation={quotation}
                 onView={setSelectedQuotation}
                 onEdit={handleEdit}
-                onDelete={setDeletingQuotation}
+                onDelete={openDelete}
+                canEdit={canEdit}
+                canDelete={canDelete}
               />
             ))}
 
@@ -683,7 +564,9 @@ export default function QuotationsPage() {
             quotations={filteredQuotations}
             onView={setSelectedQuotation}
             onEdit={handleEdit}
-            onDelete={setDeletingQuotation}
+            onDelete={openDelete}
+                canEdit={canEdit}
+                canDelete={canDelete}
           />
 
         )}
@@ -696,6 +579,8 @@ export default function QuotationsPage() {
           key={editingQuotation?.id ?? "new"}
           quotation={editingQuotation}
           onSave={handleSave}
+          saving={saving}
+          error={mutationError}
           onClose={handleCloseForm}
         />
       )}
@@ -737,7 +622,8 @@ export default function QuotationsPage() {
 
               <button
                 type="button"
-                onClick={() => setSelectedQuotation(null)}
+                disabled={saving}
+                onClick={() => { clearError(); setSelectedQuotation(null); }}
                 aria-label="Close details"
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
               >
@@ -856,12 +742,14 @@ export default function QuotationsPage() {
                 </p>
               </div>
 
+              {mutationError && <p role="alert" className="text-red-600">{mutationError}</p>}
               {/* Approval Actions */}
-              {selectedQuotation.status === "Pending" && (
+              {canEdit && selectedQuotation.status === "Pending" && (
                 <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2">
 
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() =>
                       handleStatusChange(
                         selectedQuotation,
@@ -876,6 +764,7 @@ export default function QuotationsPage() {
 
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() =>
                       handleStatusChange(
                         selectedQuotation,
@@ -898,20 +787,21 @@ export default function QuotationsPage() {
 
               <button
                 type="button"
-                onClick={() => setSelectedQuotation(null)}
+                disabled={saving}
+                onClick={() => { clearError(); setSelectedQuotation(null); }}
                 className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Close
               </button>
 
-              <button
+              {canEdit && (<button
                 type="button"
                 onClick={() => handleEdit(selectedQuotation)}
                 className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
               >
                 <Pencil size={17} />
                 Edit Quotation
-              </button>
+              </button>)}
 
             </div>
 
@@ -953,11 +843,13 @@ export default function QuotationsPage() {
               ? This action cannot be undone.
             </p>
 
+            {mutationError && <p role="alert" className="mt-3 text-red-600">{mutationError}</p>}
             <div className="mt-6 grid grid-cols-2 gap-3">
 
               <button
                 type="button"
-                onClick={() => setDeletingQuotation(null)}
+                disabled={saving}
+                onClick={() => { clearError(); setDeletingQuotation(null); }}
                 className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
@@ -965,6 +857,7 @@ export default function QuotationsPage() {
 
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleDelete}
                 className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700"
               >

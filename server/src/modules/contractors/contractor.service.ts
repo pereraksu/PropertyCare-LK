@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 import type {
@@ -10,6 +9,8 @@ import Contractor from "./contractor.model.js";
 import type {
   ContractorDocument,
 } from "./contractor.model.js";
+
+import Quotation from "../quotations/quotation.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
@@ -271,6 +272,23 @@ export async function deleteContractor(
   id: string,
 ): Promise<void> {
   validateId(id);
+
+  const existing = await Contractor.findById(id);
+
+  if (!existing) {
+    throw new ApiError(404, "Contractor not found.");
+  }
+
+  const hasQuotations = await Quotation.exists({
+    contractorId: existing._id,
+  });
+
+  if (hasQuotations) {
+    throw new ApiError(
+      409,
+      "Cannot delete this contractor because it has quotations.",
+    );
+  }
 
   const contractor =
     await Contractor.findByIdAndDelete(id);

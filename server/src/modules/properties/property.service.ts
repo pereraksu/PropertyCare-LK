@@ -14,6 +14,8 @@ import Unit from "../units/unit.model.js";
 
 import Maintenance from "../maintenance/maintenance.model.js";
 
+import Quotation from "../quotations/quotation.model.js";
+
 import { ApiError } from "../../utils/ApiError.js";
 
 import type {
@@ -234,6 +236,17 @@ export async function deleteProperty(
     throw new ApiError(
       409,
       "Cannot delete this property because it has maintenance requests.",
+    );
+  }
+
+  const hasQuotations = await Quotation.exists({
+    propertyId: property._id,
+  });
+
+  if (hasQuotations) {
+    throw new ApiError(
+      409,
+      "Cannot delete this property because it has quotations.",
     );
   }
 

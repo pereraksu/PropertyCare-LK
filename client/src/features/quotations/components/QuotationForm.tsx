@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import {
@@ -9,6 +8,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 
+import { useProperties } from "../../properties/hooks/useProperties";
+import { useMaintenance } from "../../maintenance/hooks/useMaintenance";
+import { useContractors } from "../../contractors/hooks/useContractors";
+
 import type {
   Quotation,
   QuotationFormData,
@@ -17,54 +20,11 @@ import type {
 
 interface QuotationFormProps {
   quotation: Quotation | null;
-  onSave: (data: QuotationFormData) => void;
+  onSave: (data: QuotationFormData) => Promise<boolean>;
+  saving?: boolean;
+  error?: string | null;
   onClose: () => void;
 }
-
-const propertyOptions = [
-  "Green Valley Residence",
-  "Ocean View Villa",
-  "City Centre Plaza",
-  "Palm Garden House",
-  "Metro Business Centre",
-  "Sunset Apartments",
-];
-
-const contractorOptions = [
-  "ABC Electrical Services",
-  "Lanka Plumbing Solutions",
-  "Lanka Painting Services",
-  "Cool Air Engineering",
-  "Clean Lanka Services",
-  "ABC Construction Services",
-];
-
-const maintenanceOptions = [
-  {
-    property: "Green Valley Residence",
-    title: "Water leakage",
-  },
-  {
-    property: "Ocean View Villa",
-    title: "Electrical socket repair",
-  },
-  {
-    property: "City Centre Plaza",
-    title: "Wall painting",
-  },
-  {
-    property: "Palm Garden House",
-    title: "Roof inspection",
-  },
-  {
-    property: "Metro Business Centre",
-    title: "Air conditioner servicing",
-  },
-  {
-    property: "Sunset Apartments",
-    title: "Common area cleaning",
-  },
-];
 
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
@@ -86,14 +46,22 @@ export default function QuotationForm({
   quotation,
   onSave,
   onClose,
+  saving = false,
+  error: apiError,
 }: QuotationFormProps) {
+  const { properties, loading: pl, error: pe, fetchProperties } = useProperties();
+  const { requests, loading: ml, queryError: me, fetchMaintenance } = useMaintenance();
+  const { contractors, loading: cl, queryError: ce, fetchContractors } = useContractors();
+  const loading = pl || ml || cl;
+  const referenceError = pe || me || ce;
+  const lock = useRef(false);
   const [formData, setFormData] =
     useState<QuotationFormData>(() => ({
       title: quotation?.title ?? "",
-      property: quotation?.property ?? "",
-      maintenanceRequest:
-        quotation?.maintenanceRequest ?? "",
-      contractor: quotation?.contractor ?? "",
+      propertyId: quotation?.propertyId ?? "",
+      maintenanceRequestId:
+        quotation?.maintenanceRequestId ?? "",
+      contractorId: quotation?.contractorId ?? "",
       amount: quotation?.amount ?? 0,
       quotationDate: quotation?.quotationDate ?? getToday(),
       validUntil: quotation?.validUntil ?? "",
@@ -104,8 +72,8 @@ export default function QuotationForm({
 
   const [error, setError] = useState("");
 
-  const availableRequests = maintenanceOptions.filter(
-    (request) => request.property === formData.property,
+  const availableRequests = requests.filter(
+    (request) => request.propertyId === formData.propertyId,
   );
 
   function updateField<K extends keyof QuotationFormData>(
@@ -120,14 +88,15 @@ export default function QuotationForm({
     setError("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (lock.current || saving || loading || referenceError) return;
 
     if (
       !formData.title.trim() ||
-      !formData.property ||
-      !formData.maintenanceRequest ||
-      !formData.contractor ||
+      !formData.propertyId ||
+      !formData.maintenanceRequestId ||
+      !formData.contractorId ||
       !formData.quotationDate ||
       !formData.validUntil ||
       !formData.description.trim()
@@ -151,12 +120,16 @@ export default function QuotationForm({
       return;
     }
 
-    onSave({
+    if (!properties.some(p => p.id === formData.propertyId) || !availableRequests.some(r => r.id === formData.maintenanceRequestId) || !contractors.some(c => c.id === formData.contractorId)) {
+      setError("Please select valid related records."); return;
+    }
+    lock.current = true;
+    try { await onSave({
       ...formData,
       title: formData.title.trim(),
       description: formData.description.trim(),
       notes: formData.notes.trim(),
-    });
+    }); } finally { lock.current = false; }
   }
 
   return (
@@ -200,6 +173,7 @@ export default function QuotationForm({
           <button
             type="button"
             onClick={onClose}
+                disabled={saving}
             aria-label="Close form"
             className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
           >
@@ -212,16 +186,19 @@ export default function QuotationForm({
 
           <div className="space-y-5 p-5 sm:p-6">
 
-            {error && (
+            {(error || apiError || referenceError) && (
               <div
                 role="alert"
                 className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-600"
               >
                 <AlertCircle size={18} className="shrink-0" />
-                {error}
+                {error || apiError || referenceError}
               </div>
             )}
 
+            {loading && <p role="status">Loading reference data...</p>}
+            {referenceError && <button type="button" onClick={() => { void Promise.all([fetchProperties(), fetchMaintenance(), fetchContractors()]); }}>Retry loading data</button>}
+            <fieldset disabled={saving || loading || Boolean(referenceError)} className="space-y-5">
             {/* Quotation Title */}
             <div>
               <label htmlFor="quotation-title" className={labelClass}>
@@ -253,12 +230,12 @@ export default function QuotationForm({
                 <select
                   id="quotation-property"
                   required
-                  value={formData.property}
+                  value={formData.propertyId}
                   onChange={(event) => {
                     setFormData((previous) => ({
                       ...previous,
-                      property: event.target.value,
-                      maintenanceRequest: "",
+                      propertyId: event.target.value,
+                      maintenanceRequestId: "",
                     }));
 
                     setError("");
@@ -267,9 +244,9 @@ export default function QuotationForm({
                 >
                   <option value="">Select property</option>
 
-                  {propertyOptions.map((property) => (
-                    <option key={property} value={property}>
-                      {property}
+                  {properties.map((property) => (
+                    <option key={property.id} value={property.id}>
+                      {property.name}
                     </option>
                   ))}
                 </select>
@@ -284,11 +261,11 @@ export default function QuotationForm({
                 <select
                   id="quotation-request"
                   required
-                  disabled={!formData.property}
-                  value={formData.maintenanceRequest}
+                  disabled={!formData.propertyId}
+                  value={formData.maintenanceRequestId}
                   onChange={(event) =>
                     updateField(
-                      "maintenanceRequest",
+                      "maintenanceRequestId",
                       event.target.value,
                     )
                   }
@@ -300,8 +277,8 @@ export default function QuotationForm({
 
                   {availableRequests.map((request) => (
                     <option
-                      key={request.title}
-                      value={request.title}
+                      key={request.id}
+                      value={request.id}
                     >
                       {request.title}
                     </option>
@@ -318,17 +295,17 @@ export default function QuotationForm({
                 <select
                   id="quotation-contractor"
                   required
-                  value={formData.contractor}
+                  value={formData.contractorId}
                   onChange={(event) =>
-                    updateField("contractor", event.target.value)
+                    updateField("contractorId", event.target.value)
                   }
                   className={inputClass}
                 >
                   <option value="">Select contractor</option>
 
-                  {contractorOptions.map((contractor) => (
-                    <option key={contractor} value={contractor}>
-                      {contractor}
+                  {contractors.map((contractor) => (
+                    <option key={contractor.id} value={contractor.id}>
+                      {contractor.name} — {contractor.company}
                     </option>
                   ))}
                 </select>
@@ -427,6 +404,7 @@ export default function QuotationForm({
                 id="quotation-description"
                 required
                 rows={4}
+                  maxLength={3000}
                 value={formData.description}
                 onChange={(event) =>
                   updateField("description", event.target.value)
@@ -445,6 +423,7 @@ export default function QuotationForm({
               <textarea
                 id="quotation-notes"
                 rows={3}
+                  maxLength={2000}
                 value={formData.notes}
                 onChange={(event) =>
                   updateField("notes", event.target.value)
@@ -454,6 +433,7 @@ export default function QuotationForm({
               />
             </div>
 
+            </fieldset>
           </div>
 
           {/* Form Footer */}
@@ -462,6 +442,7 @@ export default function QuotationForm({
             <button
               type="button"
               onClick={onClose}
+                disabled={saving}
               className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
             >
               Cancel
@@ -469,6 +450,7 @@ export default function QuotationForm({
 
             <button
               type="submit"
+              disabled={saving || loading || Boolean(referenceError) || !availableRequests.length || !contractors.length}
               className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1D6B55]"
             >
               <Save size={18} />
