@@ -1,32 +1,40 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   ClipboardList,
   Plus,
   Search,
+  LayoutGrid,
+  List,
+  RefreshCw,
   Clock,
   Wrench,
   CheckCircle2,
   XCircle,
   Wallet,
-  LayoutGrid,
-  List,
-  X,
-  Trash2,
   AlertTriangle,
+  Loader2,
+  X,
   Pencil,
+  Trash2,
+  FileCheck,
 } from "lucide-react";
+
+import { useAuth } from "../../auth/hooks/useAuth";
+import { useProperties } from "../../properties/hooks/useProperties";
+
+import { useWorkOrders } from "../hooks/useWorkOrders";
 
 import WorkOrderCard from "../components/WorkOrderCard";
 import WorkOrderTable from "../components/WorkOrderTable";
 import WorkOrderForm from "../components/WorkOrderForm";
 
-import { mockWorkOrders } from "../data/mockWorkOrders";
-
 import type {
   WorkOrder,
   WorkOrderFormData,
+  WorkOrderStatus,
+  WorkOrderPriority,
 } from "../types/workOrder.types";
 
 import {
@@ -37,467 +45,665 @@ import {
   workOrderPriorityColors,
 } from "../types/workOrder.types";
 
-const STORAGE_KEY = "propertycare-work-orders";
+// FILTER TYPES
 
-const filterClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none focus:border-[#1D6B55]";
+type StatusFilter = "All" | WorkOrderStatus;
 
-function loadWorkOrders(): WorkOrder[] {
-  try {
-    const savedData = localStorage.getItem(STORAGE_KEY);
+type PriorityFilter = "All" | WorkOrderPriority;
 
-    if (savedData) {
-      const parsed: unknown = JSON.parse(savedData);
+type OrderTypeFilter =
+  | "All"
+  | "Direct"
+  | "Quotation-based";
 
-      if (Array.isArray(parsed)) {
-        return parsed as WorkOrder[];
-      }
-    }
-  } catch {
-    return mockWorkOrders;
-  }
+type ViewMode = "grid" | "table";
 
-  return mockWorkOrders;
-}
+// SHARED STYLES
+
+const selectClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
+
+const primaryButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1D6B55] disabled:cursor-not-allowed disabled:opacity-50";
+
+const secondaryButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+
+// MAIN PAGE
 
 export default function WorkOrdersPage() {
-  const [workOrders, setWorkOrders] =
-    useState<WorkOrder[]>(loadWorkOrders);
+  // AUTHENTICATION AND PERMISSIONS
+
+  const { user } = useAuth();
+
+  const canEdit =
+    user?.role === "admin" ||
+    user?.role === "manager";
+
+  const canDelete =
+    user?.role === "admin";
+
+  // REAL WORK ORDER DATA
+
+  const {
+    workOrders,
+
+    loading,
+    fetching,
+    saving,
+
+    queryError,
+    mutationError,
+
+    clearError,
+    fetchWorkOrders,
+
+    addWorkOrder,
+    editWorkOrder,
+    removeWorkOrder,
+  } = useWorkOrders();
+
+  const { properties } = useProperties();
+
+  // FILTER STATES
 
   const [search, setSearch] = useState("");
-  const [propertyFilter, setPropertyFilter] = useState("All");
-  const [contractorFilter, setContractorFilter] = useState("All");
-  const [priorityFilter, setPriorityFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+
+  const [statusFilter, setStatusFilter] =
+    useState<StatusFilter>("All");
+
+  const [priorityFilter, setPriorityFilter] =
+    useState<PriorityFilter>("All");
+
+  const [propertyFilter, setPropertyFilter] =
+    useState("All");
+
+  const [orderTypeFilter, setOrderTypeFilter] =
+    useState<OrderTypeFilter>("All");
 
   const [viewMode, setViewMode] =
-    useState<"grid" | "table">("grid");
+    useState<ViewMode>("grid");
 
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  // MODAL STATES
+
+  const [showForm, setShowForm] =
+    useState(false);
 
   const [editingWorkOrder, setEditingWorkOrder] =
     useState<WorkOrder | null>(null);
 
-  const [selectedWorkOrder, setSelectedWorkOrder] =
+  const [viewingWorkOrder, setViewingWorkOrder] =
     useState<WorkOrder | null>(null);
 
   const [deletingWorkOrder, setDeletingWorkOrder] =
     useState<WorkOrder | null>(null);
 
-  const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
+  // STATISTICS
 
-  useEffect(() => {
-    if (!notification) return;
+  const totalWorkOrders = workOrders.length;
 
-    const timer = window.setTimeout(() => {
-      setNotification("");
-    }, 3500);
+  const pendingCount = workOrders.filter(
+    (item) => item.status === "Pending",
+  ).length;
 
-    return () => window.clearTimeout(timer);
-  }, [notification]);
+  const inProgressCount = workOrders.filter(
+    (item) => item.status === "In Progress",
+  ).length;
 
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsFormOpen(false);
-        setEditingWorkOrder(null);
-        setSelectedWorkOrder(null);
-        setDeletingWorkOrder(null);
-      }
-    }
+  const completedCount = workOrders.filter(
+    (item) => item.status === "Completed",
+  ).length;
 
-    window.addEventListener("keydown", handleEscape);
-
-    return () => {
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
-  function saveWorkOrders(updatedWorkOrders: WorkOrder[]) {
-    setWorkOrders(updatedWorkOrders);
-
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedWorkOrders),
-      );
-
-      setStorageError("");
-      return true;
-    } catch {
-      setStorageError(
-        "Changes are visible but could not be saved to browser storage.",
-      );
-
-      return false;
-    }
-  }
-
-  function handleAdd() {
-    setEditingWorkOrder(null);
-    setSelectedWorkOrder(null);
-    setIsFormOpen(true);
-  }
-
-  function handleEdit(workOrder: WorkOrder) {
-    setSelectedWorkOrder(null);
-    setEditingWorkOrder(workOrder);
-    setIsFormOpen(true);
-  }
-
-  function handleCloseForm() {
-    setIsFormOpen(false);
-    setEditingWorkOrder(null);
-  }
-
-  function handleSave(data: WorkOrderFormData) {
-    if (editingWorkOrder) {
-      const updatedWorkOrders = workOrders.map((workOrder) =>
-        workOrder.id === editingWorkOrder.id
-          ? { ...data, id: editingWorkOrder.id }
-          : workOrder,
-      );
-
-      const saved = saveWorkOrders(updatedWorkOrders);
-
-      if (saved) {
-        setNotification("Work order updated successfully.");
-      }
-    } else {
-      const newWorkOrder: WorkOrder = {
-        ...data,
-        id:
-          "WO-" +
-          crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
-
-      const saved = saveWorkOrders([
-        newWorkOrder,
-        ...workOrders,
-      ]);
-
-      if (saved) {
-        setNotification("Work order added successfully.");
-      }
-    }
-
-    handleCloseForm();
-  }
-
-  function handleDelete() {
-    if (!deletingWorkOrder) return;
-
-    const updatedWorkOrders = workOrders.filter(
-      (workOrder) => workOrder.id !== deletingWorkOrder.id,
-    );
-
-    const saved = saveWorkOrders(updatedWorkOrders);
-
-    setDeletingWorkOrder(null);
-    setSelectedWorkOrder(null);
-
-    if (saved) {
-      setNotification("Work order deleted successfully.");
-    }
-  }
-
-  function clearFilters() {
-    setSearch("");
-    setPropertyFilter("All");
-    setContractorFilter("All");
-    setPriorityFilter("All");
-    setStatusFilter("All");
-  }
-
-  const properties = Array.from(
-    new Set(workOrders.map((workOrder) => workOrder.property)),
-  ).sort();
-
-  const contractors = Array.from(
-    new Set(
-      workOrders
-        .map((workOrder) => workOrder.contractor)
-        .filter(Boolean),
-    ),
-  ).sort();
-
-  const filteredWorkOrders = workOrders.filter((workOrder) => {
-    const query = search.trim().toLowerCase();
-
-    const matchesSearch = [
-      workOrder.id,
-      workOrder.title,
-      workOrder.property,
-      workOrder.unit,
-      workOrder.contractor,
-      workOrder.maintenanceId,
-      workOrder.quotationId,
-      workOrder.description,
-    ].some((value) => value.toLowerCase().includes(query));
-
-    const matchesProperty =
-      propertyFilter === "All" ||
-      workOrder.property === propertyFilter;
-
-    const matchesContractor =
-      contractorFilter === "All" ||
-      workOrder.contractor === contractorFilter;
-
-    const matchesPriority =
-      priorityFilter === "All" ||
-      workOrder.priority === priorityFilter;
-
-    const matchesStatus =
-      statusFilter === "All" ||
-      workOrder.status === statusFilter;
-
-    return (
-      matchesSearch &&
-      matchesProperty &&
-      matchesContractor &&
-      matchesPriority &&
-      matchesStatus
-    );
-  });
-
-  const hasFilters =
-    search !== "" ||
-    propertyFilter !== "All" ||
-    contractorFilter !== "All" ||
-    priorityFilter !== "All" ||
-    statusFilter !== "All";
+  const cancelledCount = workOrders.filter(
+    (item) => item.status === "Cancelled",
+  ).length;
 
   const totalEstimatedCost = workOrders.reduce(
-    (total, workOrder) => total + workOrder.estimatedCost,
+    (total, item) => total + item.estimatedCost,
     0,
   );
 
   const totalActualCost = workOrders.reduce(
-    (total, workOrder) => total + workOrder.actualCost,
+    (total, item) => total + item.actualCost,
     0,
   );
 
-  const stats = [
+  const costVariance =
+    totalEstimatedCost - totalActualCost;
+
+  const statistics = [
     {
-      title: "Total Work Orders",
-      value: workOrders.length,
+      label: "Total Work Orders",
+      value: totalWorkOrders,
       icon: ClipboardList,
-      color: "bg-[#E9F4EF] text-[#123B32]",
+      color: "text-[#1D6B55]",
+      background: "bg-[#E9F4EF]",
     },
     {
-      title: "Pending",
-      value: workOrders.filter(
-        (item) => item.status === "Pending",
-      ).length,
+      label: "Pending",
+      value: pendingCount,
       icon: Clock,
-      color: "bg-amber-50 text-amber-600",
+      color: "text-amber-600",
+      background: "bg-amber-50",
     },
     {
-      title: "In Progress",
-      value: workOrders.filter(
-        (item) => item.status === "In Progress",
-      ).length,
+      label: "In Progress",
+      value: inProgressCount,
       icon: Wrench,
-      color: "bg-blue-50 text-blue-600",
+      color: "text-blue-600",
+      background: "bg-blue-50",
     },
     {
-      title: "Completed",
-      value: workOrders.filter(
-        (item) => item.status === "Completed",
-      ).length,
+      label: "Completed",
+      value: completedCount,
       icon: CheckCircle2,
-      color: "bg-emerald-50 text-emerald-600",
+      color: "text-green-600",
+      background: "bg-green-50",
     },
     {
-      title: "Cancelled",
-      value: workOrders.filter(
-        (item) => item.status === "Cancelled",
-      ).length,
+      label: "Cancelled",
+      value: cancelledCount,
       icon: XCircle,
-      color: "bg-red-50 text-red-600",
+      color: "text-red-600",
+      background: "bg-red-50",
     },
   ];
 
-  return (
-    <div className="space-y-8">
-      {/* Page Header */}
-      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="mb-2 text-sm font-medium text-[#1D6B55]">
-            Property Management
-          </p>
+  // SEARCH AND FILTERING
 
-          <h1 className="text-2xl font-bold tracking-tight text-[#123B32] md:text-3xl">
+  const searchTerm = search
+    .trim()
+    .toLowerCase();
+
+  const filteredWorkOrders =
+    workOrders.filter((item) => {
+      const searchableText = [
+        item.id,
+        "#" + item.id.slice(-8),
+        item.title,
+        item.property,
+        item.unit,
+        item.contractor,
+        item.maintenanceRequest,
+        item.quotation,
+        item.description,
+        item.notes,
+        item.priority,
+        item.status,
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      const matchesSearch =
+        !searchTerm ||
+        searchableText.includes(searchTerm);
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        item.status === statusFilter;
+
+      const matchesPriority =
+        priorityFilter === "All" ||
+        item.priority === priorityFilter;
+
+      const matchesProperty =
+        propertyFilter === "All" ||
+        item.propertyId === propertyFilter;
+
+      const matchesOrderType =
+        orderTypeFilter === "All" ||
+        (
+          orderTypeFilter === "Direct" &&
+          !item.quotationId
+        ) ||
+        (
+          orderTypeFilter === "Quotation-based" &&
+          Boolean(item.quotationId)
+        );
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesPriority &&
+        matchesProperty &&
+        matchesOrderType
+      );
+    });
+
+  const hasFilters =
+    Boolean(search.trim()) ||
+    statusFilter !== "All" ||
+    priorityFilter !== "All" ||
+    propertyFilter !== "All" ||
+    orderTypeFilter !== "All";
+
+  // RESET FILTERS
+
+  function resetFilters() {
+    setSearch("");
+    setStatusFilter("All");
+    setPriorityFilter("All");
+    setPropertyFilter("All");
+    setOrderTypeFilter("All");
+  }
+
+  // ADD WORK ORDER
+
+  function handleAdd() {
+    if (!canEdit || saving) return;
+
+    clearError();
+
+    setEditingWorkOrder(null);
+    setViewingWorkOrder(null);
+    setDeletingWorkOrder(null);
+
+    setShowForm(true);
+  }
+
+  // EDIT WORK ORDER
+
+  function handleEdit(workOrder: WorkOrder) {
+    if (!canEdit || saving) return;
+
+    clearError();
+
+    setViewingWorkOrder(null);
+    setDeletingWorkOrder(null);
+
+    setEditingWorkOrder(workOrder);
+    setShowForm(true);
+  }
+
+  // VIEW WORK ORDER
+
+  function handleView(workOrder: WorkOrder) {
+    if (saving) return;
+
+    clearError();
+
+    setViewingWorkOrder(workOrder);
+  }
+
+  // CLOSE FORM
+
+  function handleCloseForm() {
+    if (saving) return;
+
+    setShowForm(false);
+    setEditingWorkOrder(null);
+
+    clearError();
+  }
+
+  // SAVE WORK ORDER
+
+  async function handleSave(
+    data: WorkOrderFormData,
+  ): Promise<boolean> {
+    if (!canEdit || saving) return false;
+
+    const success = editingWorkOrder
+      ? await editWorkOrder(
+          editingWorkOrder.id,
+          data,
+        )
+      : await addWorkOrder(data);
+
+    if (success) {
+      setShowForm(false);
+      setEditingWorkOrder(null);
+
+      clearError();
+    }
+
+    return success;
+  }
+
+  // OPEN DELETE CONFIRMATION
+
+  function handleDelete(workOrder: WorkOrder) {
+    if (!canDelete || saving) return;
+
+    clearError();
+
+    setViewingWorkOrder(null);
+    setDeletingWorkOrder(workOrder);
+  }
+
+  // CONFIRM DELETE
+
+  async function handleConfirmDelete() {
+    if (
+      !canDelete ||
+      !deletingWorkOrder ||
+      saving
+    ) {
+      return;
+    }
+
+    const success = await removeWorkOrder(
+      deletingWorkOrder.id,
+    );
+
+    if (success) {
+      setDeletingWorkOrder(null);
+
+      clearError();
+    }
+  }
+
+  // CANCEL DELETE
+
+  function handleCancelDelete() {
+    if (saving) return;
+
+    setDeletingWorkOrder(null);
+
+    clearError();
+  }
+
+  // RENDER PAGE
+
+  return (
+    <div className="space-y-6">
+
+      {/* PAGE HEADER */}
+
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[#123B32] sm:text-3xl">
             Work Orders
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Manage, assign and track property work orders.
+          <p className="mt-1 text-sm text-slate-500">
+            Manage maintenance work, contractors,
+            progress and costs.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55] sm:w-auto"
-        >
-          <Plus size={19} />
-          Add Work Order
-        </button>
-      </section>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={fetching || saving}
+            onClick={() => {
+              void fetchWorkOrders();
+            }}
+            className={secondaryButtonClass}
+          >
+            <RefreshCw
+              size={17}
+              className={
+                fetching ? "animate-spin" : ""
+              }
+            />
 
-      {/* Notifications */}
-      {notification && (
+            Refresh
+          </button>
+
+          {canEdit && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleAdd}
+              className={primaryButtonClass}
+            >
+              <Plus size={19} />
+
+              Add Work Order
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* QUERY ERROR */}
+
+      {queryError && (
         <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700"
+          role="alert"
+          className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between"
         >
-          <div className="flex items-center gap-2">
-            <CheckCircle2 size={19} />
-            {notification}
+          <div className="flex items-start gap-3 text-sm text-red-700">
+            <AlertTriangle
+              size={20}
+              className="shrink-0"
+            />
+
+            <div>
+              <p className="font-semibold">
+                Unable to load work orders
+              </p>
+
+              <p className="mt-1">
+                {queryError}
+              </p>
+
+              {workOrders.length > 0 && (
+                <p className="mt-1 text-xs">
+                  Previously cached records may
+                  be displayed.
+                </p>
+              )}
+            </div>
           </div>
 
           <button
             type="button"
-            onClick={() => setNotification("")}
-            aria-label="Dismiss notification"
+            disabled={fetching}
+            onClick={() => {
+              void fetchWorkOrders();
+            }}
+            className="rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
           >
-            <X size={18} />
+            Retry
           </button>
         </div>
       )}
 
-      {storageError && (
-        <div
-          role="alert"
-          className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-        >
-          <AlertTriangle size={20} />
-          {storageError}
-        </div>
-      )}
+      {/* GLOBAL MUTATION ERROR */}
 
-      {/* Statistics */}
-      <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-5">
-        {stats.map((stat) => {
+      {mutationError &&
+        !showForm &&
+        !deletingWorkOrder && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          >
+            <span>{mutationError}</span>
+
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={clearError}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+
+      {/* STATISTICS */}
+
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        {statistics.map((stat) => {
           const Icon = stat.icon;
 
           return (
             <div
-              key={stat.title}
-              className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              key={stat.label}
+              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
             >
-              <div>
-                <p className="text-sm font-medium text-slate-500">
-                  {stat.title}
-                </p>
-
-                <h2 className="mt-3 text-3xl font-bold text-[#123B32]">
-                  {stat.value}
-                </h2>
+              <div
+                className={`inline-flex rounded-xl p-3 ${stat.background} ${stat.color}`}
+              >
+                <Icon size={22} />
               </div>
 
-              <div className={`rounded-xl p-3 ${stat.color}`}>
-                <Icon size={23} />
-              </div>
+              <p className="mt-3 text-sm text-slate-500">
+                {stat.label}
+              </p>
+
+              <p className="mt-1 text-2xl font-bold text-[#123B32]">
+                {loading ? "—" : stat.value}
+              </p>
             </div>
           );
         })}
-      </section>
+      </div>
 
-      {/* Cost Overview */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div>
-            <p className="text-sm font-medium text-slate-500">
-              Total Estimated Cost
-            </p>
+      {/* FINANCIAL OVERVIEW */}
 
-            <h2 className="mt-2 text-2xl font-bold text-[#123B32]">
-              {formatCurrency(totalEstimatedCost)}
-            </h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-emerald-100 bg-[#F3F8F5] p-5">
+          <div className="flex items-center gap-2 text-sm text-[#1D6B55]">
+            <Wallet size={18} />
 
-            <p className="mt-2 text-xs text-slate-400">
-              Estimated value of all work orders
-            </p>
+            Total Estimated Cost
           </div>
 
-          <div className="rounded-xl bg-[#E9F4EF] p-3 text-[#1D6B55]">
-            <Wallet size={24} />
-          </div>
+          <p className="mt-3 wrap-break-word text-2xl font-bold text-[#123B32]">
+            {loading
+              ? "—"
+              : formatCurrency(
+                  totalEstimatedCost,
+                )}
+          </p>
+
+          <p className="mt-1 text-xs text-slate-500">
+            Estimated cost of all work orders
+          </p>
         </div>
 
-        <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div>
-            <p className="text-sm font-medium text-slate-500">
-              Total Actual Cost
-            </p>
+        <div className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
+          <div className="flex items-center gap-2 text-sm text-blue-700">
+            <Wallet size={18} />
 
-            <h2 className="mt-2 text-2xl font-bold text-emerald-600">
-              {formatCurrency(totalActualCost)}
-            </h2>
-
-            <p className="mt-2 text-xs text-slate-400">
-              Recorded costs across all work orders
-            </p>
+            Total Actual Cost
           </div>
 
-          <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-            <Wallet size={24} />
-          </div>
+          <p className="mt-3 wrap-break-word text-2xl font-bold text-blue-800">
+            {loading
+              ? "—"
+              : formatCurrency(
+                  totalActualCost,
+                )}
+          </p>
+
+          <p className="mt-1 text-xs text-blue-600">
+            Recorded actual work order costs
+          </p>
         </div>
-      </section>
 
-      {/* Search and Filters */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <div className="relative">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <Wallet size={18} />
+
+            Cost Variance
+          </div>
+
+          <p
+            className={`mt-3 wrap-break-word text-2xl font-bold ${
+              costVariance >= 0
+                ? "text-[#1D6B55]"
+                : "text-red-600"
+            }`}
+          >
+            {loading
+              ? "—"
+              : formatCurrency(
+                  costVariance,
+                )}
+          </p>
+
+          <p className="mt-1 text-xs text-slate-500">
+            Estimated cost minus actual cost
+          </p>
+        </div>
+      </div>
+
+      {/* SEARCH AND FILTERS */}
+
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+
+          {/* SEARCH */}
+
+          <div className="relative flex-1">
             <Search
-              size={18}
+              size={19}
               className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
             />
 
             <input
               type="search"
               aria-label="Search work orders"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
               placeholder="Search work orders..."
-              className={`${filterClass} pl-11`}
+              value={search}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
+              className="w-full rounded-xl border border-slate-200 py-3 pr-4 pl-12 text-sm outline-none focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10"
             />
           </div>
 
+          {/* GRID / TABLE SWITCH */}
+
+          <div className="flex self-start rounded-xl border border-slate-200 p-1">
+            <button
+              type="button"
+              title="Grid view"
+              aria-label="Grid view"
+              aria-pressed={viewMode === "grid"}
+              onClick={() => setViewMode("grid")}
+              className={`rounded-lg p-2.5 transition ${
+                viewMode === "grid"
+                  ? "bg-[#123B32] text-white"
+                  : "text-slate-500 hover:bg-slate-100"
+              }`}
+            >
+              <LayoutGrid size={19} />
+            </button>
+
+            <button
+              type="button"
+              title="Table view"
+              aria-label="Table view"
+              aria-pressed={viewMode === "table"}
+              onClick={() => setViewMode("table")}
+              className={`rounded-lg p-2.5 transition ${
+                viewMode === "table"
+                  ? "bg-[#123B32] text-white"
+                  : "text-slate-500 hover:bg-slate-100"
+              }`}
+            >
+              <List size={19} />
+            </button>
+          </div>
+        </div>
+
+        {/* FILTER DROPDOWNS */}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <select
-            aria-label="Filter by property"
-            value={propertyFilter}
+            aria-label="Filter by status"
+            value={statusFilter}
             onChange={(event) =>
-              setPropertyFilter(event.target.value)
+              setStatusFilter(
+                event.target.value as StatusFilter,
+              )
             }
-            className={filterClass}
+            className={selectClass}
           >
-            <option value="All">All Properties</option>
+            <option value="All">
+              All Statuses
+            </option>
 
-            {properties.map((property) => (
-              <option key={property} value={property}>
-                {property}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by contractor"
-            value={contractorFilter}
-            onChange={(event) =>
-              setContractorFilter(event.target.value)
-            }
-            className={filterClass}
-          >
-            <option value="All">All Contractors</option>
-
-            {contractors.map((contractor) => (
-              <option key={contractor} value={contractor}>
-                {contractor}
+            {workOrderStatuses.map((status) => (
+              <option
+                key={status}
+                value={status}
+              >
+                {status}
               </option>
             ))}
           </select>
@@ -506,281 +712,379 @@ export default function WorkOrdersPage() {
             aria-label="Filter by priority"
             value={priorityFilter}
             onChange={(event) =>
-              setPriorityFilter(event.target.value)
+              setPriorityFilter(
+                event.target.value as PriorityFilter,
+              )
             }
-            className={filterClass}
+            className={selectClass}
           >
-            <option value="All">All Priorities</option>
+            <option value="All">
+              All Priorities
+            </option>
 
-            {workOrderPriorities.map((priority) => (
-              <option key={priority} value={priority}>
-                {priority}
+            {workOrderPriorities.map(
+              (priority) => (
+                <option
+                  key={priority}
+                  value={priority}
+                >
+                  {priority}
+                </option>
+              ),
+            )}
+          </select>
+
+          <select
+            aria-label="Filter by property"
+            value={propertyFilter}
+            onChange={(event) =>
+              setPropertyFilter(
+                event.target.value,
+              )
+            }
+            className={selectClass}
+          >
+            <option value="All">
+              All Properties
+            </option>
+
+            {properties.map((property) => (
+              <option
+                key={property.id}
+                value={property.id}
+              >
+                {property.name}
               </option>
             ))}
           </select>
 
           <select
-            aria-label="Filter by status"
-            value={statusFilter}
+            aria-label="Filter by work order type"
+            value={orderTypeFilter}
             onChange={(event) =>
-              setStatusFilter(event.target.value)
+              setOrderTypeFilter(
+                event.target.value as OrderTypeFilter,
+              )
             }
-            className={filterClass}
+            className={selectClass}
           >
-            <option value="All">All Status</option>
+            <option value="All">
+              All Work Order Types
+            </option>
 
-            {workOrderStatuses.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
+            <option value="Direct">
+              Direct
+            </option>
+
+            <option value="Quotation-based">
+              Quotation-based
+            </option>
           </select>
         </div>
 
-        {hasFilters && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="mt-4 text-sm font-semibold text-[#1D6B55] hover:underline"
-          >
-            Clear Filters
-          </button>
-        )}
-      </section>
+        {/* FILTER RESULTS */}
 
-      {/* Work Orders List */}
-      <section className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-[#123B32]">
-              All Work Orders
-            </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-slate-500">
+            Showing{" "}
+            <strong className="text-[#123B32]">
+              {filteredWorkOrders.length}
+            </strong>{" "}
+            of {totalWorkOrders} work orders
+          </p>
 
-            <p className="mt-1 text-sm text-slate-400">
-              {filteredWorkOrders.length}{" "}
-              {filteredWorkOrders.length === 1
-                ? "work order"
-                : "work orders"}{" "}
-              found
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+          {hasFilters && (
             <button
               type="button"
-              onClick={() => setViewMode("grid")}
-              aria-label="Grid view"
-              aria-pressed={viewMode === "grid"}
-              className={`rounded-lg p-2 transition ${
-                viewMode === "grid"
-                  ? "bg-[#E9F4EF] text-[#123B32]"
-                  : "text-slate-400 hover:bg-slate-50"
-              }`}
+              onClick={resetFilters}
+              className="flex items-center gap-1 text-sm font-semibold text-[#1D6B55] hover:underline"
             >
-              <LayoutGrid size={19} />
-            </button>
+              <X size={15} />
 
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              aria-label="Table view"
-              aria-pressed={viewMode === "table"}
-              className={`rounded-lg p-2 transition ${
-                viewMode === "table"
-                  ? "bg-[#E9F4EF] text-[#123B32]"
-                  : "text-slate-400 hover:bg-slate-50"
-              }`}
-            >
-              <List size={20} />
+              Clear Filters
             </button>
-          </div>
+          )}
         </div>
+      </div>
 
-        {filteredWorkOrders.length === 0 ? (
-          <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-            <div className="rounded-2xl bg-[#E9F4EF] p-5 text-[#1D6B55]">
-              <ClipboardList size={38} />
-            </div>
+      {/* INITIAL LOADING */}
 
-            <h3 className="mt-5 text-lg font-bold text-[#123B32]">
-              No work orders found
-            </h3>
+      {loading ? (
+        <div
+          role="status"
+          className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8"
+        >
+          <Loader2
+            size={36}
+            className="animate-spin text-[#1D6B55]"
+          />
 
-            <p className="mt-2 text-sm text-slate-500">
-              {hasFilters
-                ? "Try changing your search or filters."
-                : "Create your first work order to get started."}
-            </p>
+          <p className="mt-4 text-sm text-slate-500">
+            Loading work orders...
+          </p>
+        </div>
+      ) : queryError &&
+        workOrders.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Work orders are currently unavailable.
+          Please retry the request.
+        </div>
+      ) : filteredWorkOrders.length === 0 ? (
 
+        /* EMPTY STATE */
+
+        <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <div className="rounded-full bg-[#E9F4EF] p-5 text-[#1D6B55]">
+            <ClipboardList size={36} />
+          </div>
+
+          <h3 className="mt-4 text-lg font-bold text-[#123B32]">
+            No work orders found
+          </h3>
+
+          <p className="mt-2 text-sm text-slate-500">
+            {hasFilters
+              ? "Try changing your search or filters."
+              : "Work orders will appear here after creation."}
+          </p>
+
+          {hasFilters ? (
             <button
               type="button"
-              onClick={hasFilters ? clearFilters : handleAdd}
-              className="mt-5 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
+              onClick={resetFilters}
+              className={`mt-5 ${secondaryButtonClass}`}
             >
-              {hasFilters ? "Clear Filters" : "Add Work Order"}
+              Clear Filters
             </button>
-          </div>
-        ) : viewMode === "grid" ? (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
-            {filteredWorkOrders.map((workOrder) => (
+          ) : canEdit ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleAdd}
+              className={`mt-5 ${primaryButtonClass}`}
+            >
+              <Plus size={18} />
+
+              Add Work Order
+            </button>
+          ) : null}
+        </div>
+      ) : viewMode === "grid" ? (
+
+        /* GRID VIEW */
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {filteredWorkOrders.map(
+            (workOrder) => (
               <WorkOrderCard
                 key={workOrder.id}
                 workOrder={workOrder}
-                onView={setSelectedWorkOrder}
+                onView={handleView}
                 onEdit={handleEdit}
-                onDelete={setDeletingWorkOrder}
+                onDelete={handleDelete}
+                canEdit={canEdit}
+                canDelete={canDelete}
               />
-            ))}
-          </div>
-        ) : (
-          <WorkOrderTable
-            workOrders={filteredWorkOrders}
-            onView={setSelectedWorkOrder}
-            onEdit={handleEdit}
-            onDelete={setDeletingWorkOrder}
-          />
-        )}
-      </section>
+            ),
+          )}
+        </div>
+      ) : (
 
-      {/* Add / Edit Form */}
-      {isFormOpen && (
-        <WorkOrderForm
-          key={editingWorkOrder?.id ?? "new"}
-          workOrder={editingWorkOrder}
-          onSave={handleSave}
-          onClose={handleCloseForm}
+        /* TABLE VIEW */
+
+        <WorkOrderTable
+          workOrders={filteredWorkOrders}
+          onView={handleView}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       )}
 
-      {/* View Details Modal */}
-      {selectedWorkOrder && (
+      {/* CREATE / EDIT FORM */}
+
+      {showForm && canEdit && (
+        <WorkOrderForm
+          key={
+            editingWorkOrder?.id ??
+            "new-work-order"
+          }
+          workOrder={editingWorkOrder}
+          onSave={handleSave}
+          onClose={handleCloseForm}
+          saving={saving}
+          error={mutationError}
+        />
+      )}
+
+      {/* VIEW DETAILS MODAL */}
+
+      {viewingWorkOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="work-order-details-title"
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 p-5 sm:p-6">
-              <div>
-                <p className="text-xs text-slate-400">
-                  {selectedWorkOrder.id}
-                </p>
 
-                <h2
-                  id="work-order-details-title"
-                  className="mt-1 text-xl font-bold text-[#123B32]"
-                >
-                  Work Order Details
-                </h2>
+            {/* DETAILS HEADER */}
+
+            <div className="flex items-center justify-between border-b border-slate-200 p-5">
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-[#E9F4EF] p-3 text-[#1D6B55]">
+                  <ClipboardList size={24} />
+                </div>
+
+                <div>
+                  <h2
+                    id="work-order-details-title"
+                    className="text-lg font-bold text-[#123B32]"
+                  >
+                    Work Order Details
+                  </h2>
+
+                  <p
+                    title={viewingWorkOrder.id}
+                    className="mt-1 text-xs text-slate-400"
+                  >
+                    #
+                    {viewingWorkOrder.id
+                      .slice(-8)
+                      .toUpperCase()}
+                  </p>
+                </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedWorkOrder(null)}
                 aria-label="Close details"
+                onClick={() =>
+                  setViewingWorkOrder(null)
+                }
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
               >
                 <X size={22} />
               </button>
             </div>
 
-            <div className="space-y-6 p-5 sm:p-6">
-              <div className="rounded-2xl bg-[#E9F4EF] p-5">
-                <ClipboardList
-                  size={32}
-                  className="text-[#1D6B55]"
-                />
+            {/* DETAILS BODY */}
 
-                <h3 className="mt-3 text-xl font-bold text-[#123B32]">
-                  {selectedWorkOrder.title}
+            <div className="space-y-5 overflow-y-auto p-5 sm:p-6">
+              <div>
+                <h3 className="wrap-break-word text-xl font-bold text-[#123B32]">
+                  {viewingWorkOrder.title}
                 </h3>
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${workOrderStatusColors[selectedWorkOrder.status]}`}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${workOrderStatusColors[viewingWorkOrder.status]}`}
                   >
-                    {selectedWorkOrder.status}
+                    {viewingWorkOrder.status}
                   </span>
 
                   <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${workOrderPriorityColors[selectedWorkOrder.priority]}`}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${workOrderPriorityColors[viewingWorkOrder.priority]}`}
                   >
-                    {selectedWorkOrder.priority} Priority
+                    {viewingWorkOrder.priority}
+                    {" Priority"}
+                  </span>
+
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E9F4EF] px-3 py-1 text-xs font-medium text-[#1D6B55]">
+                    {viewingWorkOrder.quotationId ? (
+                      <>
+                        <FileCheck size={14} />
+
+                        Quotation-based
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardList size={14} />
+
+                        Direct
+                      </>
+                    )}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* RELATIONSHIPS */}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {[
                   {
                     label: "Property",
-                    value: selectedWorkOrder.property,
+                    value: viewingWorkOrder.property,
                   },
                   {
                     label: "Unit",
-                    value: selectedWorkOrder.unit,
+                    value:
+                      viewingWorkOrder.unit ||
+                      "Common Area",
                   },
                   {
-                    label: "Assigned Contractor",
-                    value: selectedWorkOrder.contractor,
+                    label: "Contractor",
+                    value:
+                      viewingWorkOrder.contractor ||
+                      "Not assigned",
                   },
                   {
-                    label: "Maintenance Reference",
-                    value: selectedWorkOrder.maintenanceId,
+                    label: "Maintenance Request",
+                    value:
+                      viewingWorkOrder.maintenanceRequest ||
+                      "Not linked",
                   },
                   {
-                    label: "Quotation Reference",
-                    value: selectedWorkOrder.quotationId,
+                    label: "Quotation",
+                    value:
+                      viewingWorkOrder.quotation ||
+                      "Not linked",
+                  },
+                  {
+                    label: "Work Order Type",
+                    value:
+                      viewingWorkOrder.quotationId
+                        ? "Quotation-based"
+                        : "Direct",
                   },
                   {
                     label: "Start Date",
-                    value: selectedWorkOrder.startDate,
+                    value:
+                      viewingWorkOrder.startDate,
                   },
                   {
                     label: "Due Date",
-                    value: selectedWorkOrder.dueDate,
-                  },
-                  {
-                    label: "Priority",
-                    value: selectedWorkOrder.priority,
+                    value:
+                      viewingWorkOrder.dueDate,
                   },
                 ].map((item) => (
                   <div
                     key={item.label}
                     className="rounded-xl bg-slate-50 p-4"
                   >
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-500">
                       {item.label}
                     </p>
 
-                    <p className="mt-2 font-semibold wrap-break-word text-slate-700">
-                      {item.value || "Not specified"}
+                    <p className="mt-2 wrap-break-word text-sm font-semibold text-[#123B32]">
+                      {item.value}
                     </p>
                   </div>
                 ))}
               </div>
 
-              <div>
-                <h3 className="text-sm font-semibold text-slate-700">
-                  Description
-                </h3>
+              {/* COST DETAILS */}
 
-                <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-slate-500">
-                  {selectedWorkOrder.description ||
-                    "No description provided."}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl bg-[#F3F8F5] p-4">
                   <p className="text-xs text-slate-500">
                     Estimated Cost
                   </p>
 
-                  <p className="mt-2 text-xl font-bold text-[#123B32]">
+                  <p className="mt-2 wrap-break-word text-lg font-bold text-[#123B32]">
                     {formatCurrency(
-                      selectedWorkOrder.estimatedCost,
+                      viewingWorkOrder.estimatedCost,
                     )}
                   </p>
                 </div>
@@ -790,130 +1094,228 @@ export default function WorkOrdersPage() {
                     Actual Cost
                   </p>
 
-                  <p className="mt-2 text-xl font-bold text-blue-700">
+                  <p className="mt-2 wrap-break-word text-lg font-bold text-blue-700">
                     {formatCurrency(
-                      selectedWorkOrder.actualCost,
+                      viewingWorkOrder.actualCost,
+                    )}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs text-slate-500">
+                    Cost Variance
+                  </p>
+
+                  <p
+                    className={`mt-2 wrap-break-word text-lg font-bold ${
+                      viewingWorkOrder.estimatedCost >=
+                      viewingWorkOrder.actualCost
+                        ? "text-[#1D6B55]"
+                        : "text-red-600"
+                    }`}
+                  >
+                    {formatCurrency(
+                      viewingWorkOrder.estimatedCost -
+                        viewingWorkOrder.actualCost,
                     )}
                   </p>
                 </div>
               </div>
 
-              <div>
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-700">
-                    Work Progress
-                  </h3>
+              {/* PROGRESS */}
 
-                  <span className="font-bold text-[#123B32]">
-                    {selectedWorkOrder.progress}%
-                  </span>
+              <div className="rounded-xl bg-[#F3F8F5] p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-sm font-semibold text-[#123B32]">
+                    Work Progress
+                  </p>
+
+                  <p className="text-lg font-bold text-[#1D6B55]">
+                    {viewingWorkOrder.progress}%
+                  </p>
                 </div>
 
                 <div
                   role="progressbar"
                   aria-label="Work progress"
-                  aria-valuenow={selectedWorkOrder.progress}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  className="h-3 overflow-hidden rounded-full bg-slate-100"
+                  aria-valuenow={
+                    viewingWorkOrder.progress
+                  }
+                  className="h-3 overflow-hidden rounded-full bg-emerald-100"
                 >
                   <div
                     className="h-full rounded-full bg-[#1D6B55]"
                     style={{
-                      width: `${selectedWorkOrder.progress}%`,
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          viewingWorkOrder.progress,
+                        ),
+                      )}%`,
                     }}
                   />
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-sm font-semibold text-slate-700">
-                  Additional Notes
-                </h3>
+              {/* DESCRIPTION */}
 
-                <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-slate-500">
-                  {selectedWorkOrder.notes ||
+              <div>
+                <h4 className="mb-2 text-sm font-semibold text-[#123B32]">
+                  Description
+                </h4>
+
+                <p className="rounded-xl bg-slate-50 p-4 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word text-slate-600">
+                  {viewingWorkOrder.description ||
+                    "No description provided."}
+                </p>
+              </div>
+
+              {/* NOTES */}
+
+              <div>
+                <h4 className="mb-2 text-sm font-semibold text-[#123B32]">
+                  Additional Notes
+                </h4>
+
+                <p className="rounded-xl bg-slate-50 p-4 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word text-slate-600">
+                  {viewingWorkOrder.notes ||
                     "No additional notes."}
+                </p>
+              </div>
+
+              {/* RECORD ID */}
+
+              <div className="rounded-xl border border-slate-100 p-4">
+                <p className="text-xs text-slate-400">
+                  MongoDB Record ID
+                </p>
+
+                <p className="mt-1 font-mono text-xs break-all text-slate-600">
+                  {viewingWorkOrder.id}
                 </p>
               </div>
             </div>
 
+            {/* DETAILS FOOTER */}
+
             <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 p-5">
               <button
                 type="button"
-                onClick={() => setSelectedWorkOrder(null)}
-                className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                onClick={() =>
+                  setViewingWorkOrder(null)
+                }
+                className={secondaryButtonClass}
               >
                 Close
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleEdit(selectedWorkOrder)}
-                className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
-              >
-                <Pencil size={16} />
-                Edit Work Order
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    handleEdit(viewingWorkOrder)
+                  }
+                  className={primaryButtonClass}
+                >
+                  <Pencil size={17} />
+
+                  Edit Work Order
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Delete Confirmation */}
-      {deletingWorkOrder && (
+      {/* DELETE CONFIRMATION MODAL */}
+
+      {deletingWorkOrder && canDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="delete-work-order-title"
+            aria-describedby="delete-work-order-description"
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
           >
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-50 text-red-600">
-              <Trash2 size={28} />
+            <div className="inline-flex rounded-full bg-red-100 p-4 text-red-600">
+              <Trash2 size={27} />
             </div>
 
             <h2
               id="delete-work-order-title"
-              className="mt-5 text-center text-xl font-bold text-slate-800"
+              className="mt-4 text-xl font-bold text-slate-900"
             >
               Delete Work Order?
             </h2>
 
-            <p className="mt-3 text-center text-sm leading-relaxed text-slate-500">
-              Are you sure you want to delete{" "}
-              <strong>{deletingWorkOrder.title}</strong>?
-              This action cannot be undone.
+            <p
+              id="delete-work-order-description"
+              className="mt-3 text-sm leading-relaxed text-slate-500"
+            >
+              Are you sure you want to permanently
+              delete{" "}
+              <strong className="text-slate-700">
+                {deletingWorkOrder.title}
+              </strong>
+              ? This action cannot be undone.
             </p>
 
-            <div className="mt-6 grid grid-cols-2 gap-3">
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              This work order will be removed from
+              the database. Linked property,
+              contractor, maintenance and quotation
+              records will not be deleted.
+            </div>
+
+            {mutationError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+              >
+                {mutationError}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setDeletingWorkOrder(null)}
-                className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                disabled={saving}
+                onClick={handleCancelDelete}
+                className={secondaryButtonClass}
               >
                 Cancel
               </button>
 
               <button
                 type="button"
-                onClick={handleDelete}
-                className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700"
+                disabled={saving}
+                onClick={() => {
+                  void handleConfirmDelete();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Delete
+                {saving ? (
+                  <Loader2
+                    size={17}
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Trash2 size={17} />
+                )}
+
+                {saving
+                  ? "Deleting..."
+                  : "Delete Work Order"}
               </button>
             </div>
           </div>
         </div>
       )}
-
-      {/* Footer */}
-      <footer className="border-t border-slate-200 py-5 text-center">
-        <p className="text-xs text-slate-400">
-          © {new Date().getFullYear()} PropertyCare LK.
-          All rights reserved.
-        </p>
-      </footer>
     </div>
   );
 }

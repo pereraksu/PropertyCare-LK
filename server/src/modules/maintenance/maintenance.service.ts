@@ -16,6 +16,8 @@ import Unit from "../units/unit.model.js";
 
 import Quotation from "../quotations/quotation.model.js";
 
+import WorkOrder from "../work-orders/workOrder.model.js";
+
 import { ApiError } from "../../utils/ApiError.js";
 
 import type {
@@ -437,6 +439,16 @@ export async function updateMaintenance(
       ? input.unitId
       : existing.unitId?.toString() ?? null;
 
+  const unitChanged = unitId === null
+    ? existing.unitId != null
+    : !existing.unitId?.equals(unitId);
+
+  if (!existing.propertyId.equals(propertyId) || unitChanged) {
+    if (await WorkOrder.exists({ maintenanceRequestId: existing._id })) {
+      throw new ApiError(409, "Cannot change the property or unit of a maintenance request with work orders.");
+    }
+  }
+
   const { property, unit } =
     await validateRelationships(
       propertyId,
@@ -510,6 +522,10 @@ export async function deleteMaintenance(
       409,
       "Cannot delete this maintenance request because it has quotations.",
     );
+  }
+
+  if (await WorkOrder.exists({ maintenanceRequestId: existing._id })) {
+    throw new ApiError(409, "Cannot delete this maintenance request because it has work orders.");
   }
 
   const request =

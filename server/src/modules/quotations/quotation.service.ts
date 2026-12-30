@@ -1,4 +1,3 @@
-
 import mongoose, {
   type HydratedDocument,
 } from "mongoose";
@@ -10,6 +9,8 @@ import Quotation, {
 import Property from "../properties/property.model.js";
 import Maintenance from "../maintenance/maintenance.model.js";
 import Contractor from "../contractors/contractor.model.js";
+
+import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
@@ -572,6 +573,19 @@ export async function updateQuotation(
     input.contractorId ??
     existingQuotation.contractorId.toString();
 
+  const protectedFieldsChanged =
+    !existingQuotation.propertyId.equals(propertyId) ||
+    !existingQuotation.maintenanceRequestId.equals(maintenanceRequestId) ||
+    !existingQuotation.contractorId.equals(contractorId) ||
+    (input.amount !== undefined && input.amount !== existingQuotation.amount) ||
+    (input.status !== undefined && input.status !== existingQuotation.status);
+
+  if (protectedFieldsChanged) {
+    if (await WorkOrder.exists({ quotationId: existingQuotation._id })) {
+      throw new ApiError(409, "Cannot change the relationships, amount or status of a quotation with work orders.");
+    }
+  }
+
   // Merge existing and updated dates
 
   const quotationDate =
@@ -655,6 +669,15 @@ export async function deleteQuotation(
   id: string,
 ): Promise<void> {
   validateId(id, "quotation ID");
+
+  const existing = await Quotation.findById(id);
+  if (!existing) {
+    throw new ApiError(404, "Quotation not found.");
+  }
+
+  if (await WorkOrder.exists({ quotationId: existing._id })) {
+    throw new ApiError(409, "Cannot delete this quotation because it has work orders.");
+  }
 
   const quotation =
     await Quotation.findByIdAndDelete(id);

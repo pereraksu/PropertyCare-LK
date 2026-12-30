@@ -14,6 +14,8 @@ import Property from "../properties/property.model.js";
 
 import Maintenance from "../maintenance/maintenance.model.js";
 
+import WorkOrder from "../work-orders/workOrder.model.js";
+
 import { ApiError } from "../../utils/ApiError.js";
 
 import type {
@@ -397,6 +399,9 @@ export async function updateUnit(
     await getParentProperty(propertyId);
 
   if (!existingUnit.propertyId.equals(property._id)) {
+    if (await WorkOrder.exists({ unitId: existingUnit._id })) {
+      throw new ApiError(409, "Cannot transfer this unit because it has work orders.");
+    }
     const hasMaintenance = await Maintenance.exists({
       unitId: existingUnit._id,
     });
@@ -472,6 +477,10 @@ export async function deleteUnit(
       409,
       "Cannot delete this unit because it has maintenance requests.",
     );
+  }
+
+  if (await WorkOrder.exists({ unitId: existingUnit._id })) {
+    throw new ApiError(409, "Cannot delete this unit because it has work orders.");
   }
 
   const unit =

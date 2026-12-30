@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -11,6 +10,8 @@ import unitRoutes from "./modules/units/unit.routes.js";
 import maintenanceRoutes from "./modules/maintenance/maintenance.routes.js";
 import contractorRoutes from "./modules/contractors/contractor.routes.js";
 import quotationRoutes from "./modules/quotations/quotation.routes.js";
+import workOrderRoutes from "./modules/work-orders/workOrder.routes.js";
+
 
 import { env } from "./config/env.js";
 
@@ -150,6 +151,7 @@ app.use(
 );
 
 app.use("/api/quotations", quotationRoutes);
+app.use("/api/work-orders", workOrderRoutes);
 
 // 404 middleware
 

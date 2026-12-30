@@ -11,26 +11,77 @@ export type WorkOrderPriority =
   | "High"
   | "Urgent";
 
-export interface WorkOrder {
-  id: string;
+export interface WorkOrderFormData {
   title: string;
-  property: string;
-  unit: string;
-  contractor: string;
-  maintenanceId: string;
-  quotationId: string;
+
+  propertyId: string;
+  unitId: string | null;
+  contractorId: string | null;
+  maintenanceRequestId: string | null;
+  quotationId: string | null;
+
   description: string;
+
   priority: WorkOrderPriority;
   status: WorkOrderStatus;
+
   startDate: string;
   dueDate: string;
+
   estimatedCost: number;
   actualCost: number;
   progress: number;
+
   notes: string;
 }
 
-export type WorkOrderFormData = Omit<WorkOrder, "id">;
+export interface WorkOrder
+  extends WorkOrderFormData {
+  id: string;
+
+  property: string;
+  unit: string;
+  contractor: string;
+  maintenanceRequest: string;
+  quotation: string;
+
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type UpdateWorkOrderData =
+  Partial<WorkOrderFormData>;
+
+export interface WorkOrderQuery {
+  search?: string;
+
+  propertyId?: string;
+  unitId?: string;
+  contractorId?: string;
+  maintenanceRequestId?: string;
+  quotationId?: string;
+
+  priority?: WorkOrderPriority;
+  status?: WorkOrderStatus;
+
+  page?: number;
+  limit?: number;
+}
+
+export interface WorkOrderPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface WorkOrderListResponse {
+  workOrders: WorkOrder[];
+  pagination: WorkOrderPagination;
+}
+
+
+// WORK ORDER STATUS OPTIONS
 
 export const workOrderStatuses: WorkOrderStatus[] = [
   "Pending",
@@ -39,6 +90,8 @@ export const workOrderStatuses: WorkOrderStatus[] = [
   "Cancelled",
 ];
 
+// WORK ORDER PRIORITY OPTIONS
+
 export const workOrderPriorities: WorkOrderPriority[] = [
   "Low",
   "Medium",
@@ -46,26 +99,39 @@ export const workOrderPriorities: WorkOrderPriority[] = [
   "Urgent",
 ];
 
+// STATUS COLORS
+
 export const workOrderStatusColors: Record<
   WorkOrderStatus,
   string
 > = {
-  Pending: "bg-amber-50 text-amber-700",
-  "In Progress": "bg-blue-50 text-blue-700",
-  Completed: "bg-emerald-50 text-emerald-700",
-  Cancelled: "bg-red-50 text-red-700",
+  Pending: "bg-yellow-100 text-yellow-700",
+  "In Progress": "bg-blue-100 text-blue-700",
+  Completed: "bg-green-100 text-green-700",
+  Cancelled: "bg-red-100 text-red-700",
 };
+
+// PRIORITY COLORS
 
 export const workOrderPriorityColors: Record<
   WorkOrderPriority,
   string
 > = {
-  Low: "bg-slate-100 text-slate-600",
-  Medium: "bg-blue-50 text-blue-600",
-  High: "bg-orange-50 text-orange-600",
-  Urgent: "bg-red-50 text-red-600",
+  Low: "bg-gray-100 text-gray-700",
+  Medium: "bg-blue-100 text-blue-700",
+  High: "bg-orange-100 text-orange-700",
+  Urgent: "bg-red-100 text-red-700",
 };
 
-export function formatCurrency(amount: number) {
-  return `Rs. ${amount.toLocaleString("en-LK")}`;
+// CURRENCY FORMATTER
+
+export function formatCurrency(
+  amount: number,
+): string {
+  return new Intl.NumberFormat("en-LK", {
+    style: "currency",
+    currency: "LKR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
 }

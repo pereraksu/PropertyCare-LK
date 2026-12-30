@@ -12,6 +12,8 @@ import type {
 
 import Quotation from "../quotations/quotation.model.js";
 
+import WorkOrder from "../work-orders/workOrder.model.js";
+
 import { ApiError } from "../../utils/ApiError.js";
 
 import type {
@@ -288,6 +290,10 @@ export async function deleteContractor(
       409,
       "Cannot delete this contractor because it has quotations.",
     );
+  }
+
+  if (await WorkOrder.exists({ contractorId: existing._id })) {
+    throw new ApiError(409, "Cannot delete this contractor because it has work orders.");
   }
 
   const contractor =

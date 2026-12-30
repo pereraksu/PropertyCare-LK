@@ -16,6 +16,8 @@ import Maintenance from "../maintenance/maintenance.model.js";
 
 import Quotation from "../quotations/quotation.model.js";
 
+import WorkOrder from "../work-orders/workOrder.model.js";
+
 import { ApiError } from "../../utils/ApiError.js";
 
 import type {
@@ -248,6 +250,10 @@ export async function deleteProperty(
       409,
       "Cannot delete this property because it has quotations.",
     );
+  }
+
+  if (await WorkOrder.exists({ propertyId: property._id })) {
+    throw new ApiError(409, "Cannot delete this property because it has work orders.");
   }
 
   // Delete only when no dependent records exist.
