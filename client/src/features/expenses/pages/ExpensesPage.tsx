@@ -21,48 +21,45 @@ import ExpenseCard from "../components/ExpenseCard";
 import ExpenseTable from "../components/ExpenseTable";
 import ExpenseForm from "../components/ExpenseForm";
 
-import { mockExpenses } from "../data/mockExpenses";
+import { useExpenses } from "../hooks/useExpenses";
+import { useProperties } from "../../properties/hooks/useProperties";
+import { useContractors } from "../../contractors/hooks/useContractors";
+import { useWorkOrders } from "../../work-orders/hooks/useWorkOrders";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 import {
   expenseCategories,
   paymentStatuses,
-  propertyOptions,
-  contractorOptions,
   formatCurrency,
   paymentStatusStyles,
 } from "../types/expense.types";
 
 import type {
-  Expense,
-  ExpenseFormData,
+  ExpenseApiRecord,
+  CreateExpenseInput,
 } from "../types/expense.types";
-
-const STORAGE_KEY = "propertycare-expenses";
 
 const filterClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
 
-function loadExpenses(): Expense[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-
-    if (stored) {
-      const parsed: unknown = JSON.parse(stored);
-
-      if (Array.isArray(parsed)) {
-        return parsed as Expense[];
-      }
-    }
-  } catch {
-    // Use mock data if browser storage is unavailable.
-  }
-
-  return mockExpenses;
-}
-
 export default function ExpensesPage() {
-  const [expenses, setExpenses] =
-    useState<Expense[]>(loadExpenses);
+  const { user } = useAuth();
+  const role = user?.role.toLowerCase();
+  const canEdit = role === "admin" || role === "manager";
+  const canDelete = role === "admin";
+
+  const {
+    expenses, loading, fetching, saving, queryError, mutationError,
+    clearError, fetchExpenses, addExpense, editExpense, removeExpense,
+  } = useExpenses();
+  const propertyQuery = useProperties();
+  const contractorQuery = useContractors();
+  const workOrderQuery = useWorkOrders();
+  const { properties } = propertyQuery;
+  const { contractors } = contractorQuery;
+  const { workOrders } = workOrderQuery;
+  const optionsLoading = propertyQuery.loading || contractorQuery.loading || workOrderQuery.loading;
+  const optionsError = propertyQuery.error || contractorQuery.error || workOrderQuery.error;
 
   const [search, setSearch] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("All");
@@ -76,16 +73,15 @@ export default function ExpensesPage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   const [editingExpense, setEditingExpense] =
-    useState<Expense | null>(null);
+    useState<ExpenseApiRecord | null>(null);
 
   const [selectedExpense, setSelectedExpense] =
-    useState<Expense | null>(null);
+    useState<ExpenseApiRecord | null>(null);
 
   const [deletingExpense, setDeletingExpense] =
-    useState<Expense | null>(null);
+    useState<ExpenseApiRecord | null>(null);
 
   const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
 
   /* Notification Timer */
   useEffect(() => {
@@ -101,7 +97,7 @@ export default function ExpensesPage() {
   /* Escape Key */
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !saving) {
         setIsFormOpen(false);
         setEditingExpense(null);
         setSelectedExpense(null);
@@ -114,96 +110,53 @@ export default function ExpensesPage() {
     return () => {
       window.removeEventListener("keydown", handleEscape);
     };
-  }, []);
+  }, [saving]);
 
-  /* Save Expenses */
-  function saveExpenses(updatedExpenses: Expense[]) {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedExpenses),
-      );
-
-      setExpenses(updatedExpenses);
-      setStorageError("");
-
-      return true;
-    } catch {
-      setStorageError(
-        "Changes could not be saved to browser storage.",
-      );
-
-      return false;
-    }
-  }
-
-  /* Add Expense */
   function handleAdd() {
+    if (!canEdit || saving) return;
+    clearError();
     setEditingExpense(null);
     setSelectedExpense(null);
     setIsFormOpen(true);
   }
 
-  /* Edit Expense */
-  function handleEdit(expense: Expense) {
+  function handleEdit(expense: ExpenseApiRecord) {
+    if (!canEdit || saving) return;
+    clearError();
     setSelectedExpense(null);
     setEditingExpense(expense);
     setIsFormOpen(true);
   }
 
-  /* Close Form */
   function handleCloseForm() {
+    if (saving) return;
+    clearError();
     setIsFormOpen(false);
     setEditingExpense(null);
   }
 
-  /* Save Form */
-  function handleSave(data: ExpenseFormData) {
-    if (editingExpense) {
-      const updatedExpenses = expenses.map((expense) =>
-        expense.id === editingExpense.id
-          ? {
-              ...data,
-              id: editingExpense.id,
-            }
-          : expense,
-      );
+  async function handleSave(data: CreateExpenseInput) {
+    if (!canEdit || saving) return;
 
-      if (!saveExpenses(updatedExpenses)) {
-        return;
-      }
+    const success = editingExpense
+      ? await editExpense(editingExpense.id, data)
+      : await addExpense(data);
 
-      setNotification("Expense updated successfully.");
-    } else {
-      const newExpense: Expense = {
-        ...data,
-        id:
-          "EXP-" +
-          crypto.randomUUID().slice(0, 8).toUpperCase(),
-      };
-
-      if (!saveExpenses([newExpense, ...expenses])) {
-        return;
-      }
-
-      setNotification("Expense added successfully.");
-    }
-
-    handleCloseForm();
+    if (!success) return;
+    setNotification(editingExpense ? "Expense updated successfully." : "Expense added successfully.");
+    setIsFormOpen(false);
+    setEditingExpense(null);
   }
 
-  /* Delete Expense */
-  function handleDelete() {
-    if (!deletingExpense) return;
+  function handleRequestDelete(expense: ExpenseApiRecord) {
+    if (!canDelete || saving || expense.paymentStatus === "Paid") return;
+    clearError();
+    setDeletingExpense(expense);
+  }
 
-    const updatedExpenses = expenses.filter(
-      (expense) => expense.id !== deletingExpense.id,
-    );
-
-    if (!saveExpenses(updatedExpenses)) {
-      return;
-    }
-
+  async function handleDelete() {
+    if (!canDelete || !deletingExpense || saving || deletingExpense.paymentStatus === "Paid") return;
+    if (!(await removeExpense(deletingExpense.id))) return;
     setDeletingExpense(null);
     setSelectedExpense(null);
     setNotification("Expense deleted successfully.");
@@ -356,7 +309,7 @@ export default function ExpensesPage() {
 
     const matchesProperty =
       propertyFilter === "All" ||
-      expense.property === propertyFilter;
+      expense.propertyId === propertyFilter;
 
     const matchesCategory =
       categoryFilter === "All" ||
@@ -364,7 +317,7 @@ export default function ExpensesPage() {
 
     const matchesContractor =
       contractorFilter === "All" ||
-      expense.contractor === contractorFilter;
+      expense.contractorId === contractorFilter;
 
     const matchesStatus =
       statusFilter === "All" ||
@@ -404,8 +357,8 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {/* Storage Error */}
-      {storageError && (
+      {/* API Error */}
+      {mutationError && !isFormOpen && (
         <div
           role="alert"
           className="fixed top-20 right-4 left-4 z-70 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600 shadow-lg sm:left-auto"
@@ -413,12 +366,12 @@ export default function ExpensesPage() {
           <AlertCircle size={20} className="shrink-0" />
 
           <span className="flex-1">
-            {storageError}
+            {mutationError}
           </span>
 
           <button
             type="button"
-            onClick={() => setStorageError("")}
+            onClick={clearError}
             aria-label="Dismiss error"
           >
             <X size={18} />
@@ -443,16 +396,26 @@ export default function ExpensesPage() {
           </p>
         </div>
 
-        <button
+        {canEdit && <button
           type="button"
+          disabled={saving}
           onClick={handleAdd}
           className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D6B55]"
         >
           <Plus size={18} />
           Add Expense
-        </button>
+        </button>}
 
       </section>
+
+      {loading && <p role="status" className="rounded-xl bg-white p-5 text-slate-500">Loading expenses...</p>}
+      {queryError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {queryError} <button type="button" onClick={() => void fetchExpenses()} className="ml-2 font-semibold underline">Retry</button>
+        </div>
+      )}
+      {optionsError && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Unable to load related selections: {optionsError}</p>}
+      {fetching && !loading && <p role="status" className="text-sm text-slate-500">Refreshing expenses...</p>}
 
       {/* Statistics Cards */}
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -474,7 +437,7 @@ export default function ExpensesPage() {
                   </p>
 
                   <h2 className="mt-3 text-3xl font-bold text-[#123B32]">
-                    {stat.value}
+                    {loading || queryError ? "—" : stat.value}
                   </h2>
                 </div>
 
@@ -512,7 +475,7 @@ export default function ExpensesPage() {
                   <h2
                     className={`mt-3 text-xl font-bold ${stat.textColor}`}
                   >
-                    {formatCurrency(stat.value)}
+                    {loading || queryError ? "—" : formatCurrency(stat.value)}
                   </h2>
 
                   <p className="mt-2 text-xs text-slate-400">
@@ -569,9 +532,9 @@ export default function ExpensesPage() {
           >
             <option value="All">All Properties</option>
 
-            {propertyOptions.map((property) => (
-              <option key={property} value={property}>
-                {property}
+            {properties.map((property) => (
+              <option key={property.id} value={property.id}>
+                {property.name}
               </option>
             ))}
           </select>
@@ -587,9 +550,9 @@ export default function ExpensesPage() {
           >
             <option value="All">All Contractors</option>
 
-            {contractorOptions.map((contractor) => (
-              <option key={contractor} value={contractor}>
-                {contractor}
+            {contractors.map((contractor) => (
+              <option key={contractor.id} value={contractor.id}>
+                {contractor.name}
               </option>
             ))}
           </select>
@@ -699,7 +662,7 @@ export default function ExpensesPage() {
         </div>
 
         {/* Empty State */}
-        {filteredExpenses.length === 0 ? (
+        {loading || queryError ? null : filteredExpenses.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-16 text-center">
 
             <div className="rounded-2xl bg-[#E9F4EF] p-5 text-[#1D6B55]">
@@ -713,16 +676,16 @@ export default function ExpensesPage() {
             <p className="mt-2 text-sm text-slate-500">
               {hasFilters
                 ? "Try changing your search or filters."
-                : "Add your first expense to get started."}
+                : canEdit ? "Add your first expense to get started." : "No expense records are available."}
             </p>
 
-            <button
+            {(hasFilters || canEdit) && <button
               type="button"
               onClick={hasFilters ? clearFilters : handleAdd}
               className="mt-5 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
             >
               {hasFilters ? "Clear Filters" : "Add Expense"}
-            </button>
+            </button>}
 
           </div>
         ) : viewMode === "grid" ? (
@@ -732,9 +695,11 @@ export default function ExpensesPage() {
               <ExpenseCard
                 key={expense.id}
                 expense={expense}
+                canEdit={canEdit}
+                canDelete={canDelete}
                 onView={setSelectedExpense}
                 onEdit={handleEdit}
-                onDelete={setDeletingExpense}
+                onDelete={handleRequestDelete}
               />
             ))}
 
@@ -742,19 +707,28 @@ export default function ExpensesPage() {
         ) : (
           <ExpenseTable
             expenses={filteredExpenses}
+            canEdit={canEdit}
+            canDelete={canDelete}
             onView={setSelectedExpense}
             onEdit={handleEdit}
-            onDelete={setDeletingExpense}
+            onDelete={handleRequestDelete}
           />
         )}
 
       </section>
 
       {/* Add / Edit Form */}
-      {isFormOpen && (
+      {isFormOpen && canEdit && (
         <ExpenseForm
           key={editingExpense?.id ?? "new"}
           expense={editingExpense}
+          properties={properties}
+          contractors={contractors}
+          workOrders={workOrders}
+          optionsLoading={optionsLoading}
+          optionsError={optionsError}
+          saving={saving}
+          serverError={mutationError}
           onSave={handleSave}
           onClose={handleCloseForm}
         />
@@ -929,14 +903,14 @@ export default function ExpensesPage() {
                 Close
               </button>
 
-              <button
+              {canEdit && <button
                 type="button"
                 onClick={() => handleEdit(selectedExpense)}
                 className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
               >
                 <Pencil size={16} />
                 Edit Expense
-              </button>
+              </button>}
 
             </div>
 
@@ -945,7 +919,7 @@ export default function ExpensesPage() {
       )}
 
       {/* Delete Confirmation */}
-      {deletingExpense && (
+      {deletingExpense && canDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
 
           <div
@@ -980,7 +954,8 @@ export default function ExpensesPage() {
 
               <button
                 type="button"
-                onClick={() => setDeletingExpense(null)}
+                disabled={saving}
+                onClick={() => { setDeletingExpense(null); clearError(); }}
                 className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
@@ -988,10 +963,11 @@ export default function ExpensesPage() {
 
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleDelete}
                 className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700"
               >
-                Delete Expense
+                {saving ? "Deleting..." : "Delete Expense"}
               </button>
 
             </div>

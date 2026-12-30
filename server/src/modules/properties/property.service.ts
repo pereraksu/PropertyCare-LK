@@ -20,6 +20,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import Expense from "../expenses/expense.model.js";
+
 import type {
   CreatePropertyInput,
   UpdatePropertyInput,
@@ -255,6 +257,19 @@ export async function deleteProperty(
   if (await WorkOrder.exists({ propertyId: property._id })) {
     throw new ApiError(409, "Cannot delete this property because it has work orders.");
   }
+
+  // Check for linked expenses.
+
+const hasExpenses = await Expense.exists({
+  propertyId: property._id,
+});
+
+if (hasExpenses) {
+  throw new ApiError(
+    409,
+    "Cannot delete this property because it has expenses.",
+  );
+}
 
   // Delete only when no dependent records exist.
 

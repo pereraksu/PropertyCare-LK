@@ -9,17 +9,21 @@ import {
   paymentStatusStyles,
 } from "../types/expense.types";
 
-import type { Expense } from "../types/expense.types";
+import type { ExpenseApiRecord } from "../types/expense.types";
 
 interface ExpenseTableProps {
-  expenses: Expense[];
-  onView: (expense: Expense) => void;
-  onEdit: (expense: Expense) => void;
-  onDelete: (expense: Expense) => void;
+  expenses: ExpenseApiRecord[];
+  canEdit: boolean;
+  canDelete: boolean;
+  onView: (expense: ExpenseApiRecord) => void;
+  onEdit: (expense: ExpenseApiRecord) => void;
+  onDelete: (expense: ExpenseApiRecord) => void;
 }
 
 export default function ExpenseTable({
   expenses,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -108,6 +112,7 @@ export default function ExpenseTable({
                       <Eye size={17} />
                     </button>
 
+                    {canEdit && (
                     <button
                       type="button"
                       onClick={() => onEdit(expense)}
@@ -117,7 +122,9 @@ export default function ExpenseTable({
                     >
                       <Pencil size={17} />
                     </button>
+                    )}
 
+                    {canDelete && expense.paymentStatus !== "Paid" && (
                     <button
                       type="button"
                       onClick={() => onDelete(expense)}
@@ -127,6 +134,7 @@ export default function ExpenseTable({
                     >
                       <Trash2 size={17} />
                     </button>
+                    )}
 
                   </div>
 

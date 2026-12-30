@@ -104,3 +104,127 @@ export function formatCurrency(amount: number) {
     maximumFractionDigits: 2,
   })}`;
 }
+
+/* ======================================================
+   BACKEND PAYMENT STATUS
+====================================================== */
+
+export type StoredPaymentStatus =
+  | "Paid"
+  | "Pending";
+
+/* ======================================================
+   EXPENSE API INPUT
+====================================================== */
+
+export interface ExpenseInput {
+  title: string;
+
+  propertyId: string;
+
+  contractorId: string | null;
+
+  workOrderId: string | null;
+
+  category: ExpenseCategory;
+
+  amount: number;
+
+  expenseDate: string;
+
+  dueDate: string | null;
+
+  paymentStatus: StoredPaymentStatus;
+
+  paymentMethod: PaymentMethod;
+
+  invoiceNumber: string;
+
+  description: string;
+}
+
+/* ======================================================
+   CREATE & UPDATE INPUT
+====================================================== */
+
+export type CreateExpenseInput =
+  ExpenseInput;
+
+export type UpdateExpenseInput =
+  Partial<ExpenseInput>;
+
+/* ======================================================
+   EXPENSE API RESPONSE
+====================================================== */
+
+export interface ExpenseApiRecord
+  extends Omit<
+    ExpenseInput,
+    "paymentStatus"
+  > {
+  id: string;
+
+  property: string;
+
+  contractor: string;
+
+  workOrder: string;
+
+  paymentStatus: PaymentStatus;
+
+  createdAt: string;
+
+  updatedAt: string;
+}
+
+/* ======================================================
+   EXPENSE QUERY PARAMETERS
+====================================================== */
+
+export interface ExpenseQuery {
+  search?: string;
+
+  propertyId?: string;
+
+  contractorId?: string;
+
+  workOrderId?: string;
+
+  category?: ExpenseCategory;
+
+  paymentStatus?: PaymentStatus;
+
+  paymentMethod?: PaymentMethod;
+
+  dateFrom?: string;
+
+  dateTo?: string;
+
+  page?: number;
+
+  limit?: number;
+}
+
+/* ======================================================
+   EXPENSE PAGINATION
+====================================================== */
+
+export interface ExpensePagination {
+  page: number;
+
+  limit: number;
+
+  total: number;
+
+  totalPages: number;
+}
+
+/* ======================================================
+   EXPENSE LIST RESPONSE
+====================================================== */
+
+export interface ExpenseListResponse {
+  expenses: ExpenseApiRecord[];
+
+  pagination: ExpensePagination;
+}

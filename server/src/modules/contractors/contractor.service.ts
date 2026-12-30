@@ -16,6 +16,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import Expense from "../expenses/expense.model.js";
+
 import type {
   CreateContractorInput,
   UpdateContractorInput,
@@ -280,6 +282,19 @@ export async function deleteContractor(
   if (!existing) {
     throw new ApiError(404, "Contractor not found.");
   }
+
+  // Check for linked expenses.
+
+const hasExpenses = await Expense.exists({
+  contractorId: existing._id,
+});
+
+ if (hasExpenses) {
+   throw new ApiError(
+     409,
+     "Cannot delete this contractor because it has expenses.",
+   );
+ }
 
   const hasQuotations = await Quotation.exists({
     contractorId: existing._id,

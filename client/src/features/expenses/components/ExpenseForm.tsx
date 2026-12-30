@@ -10,32 +10,42 @@ import {
 
 import {
   expenseCategories,
-  paymentStatuses,
   paymentMethods,
-  propertyOptions,
-  contractorOptions,
-  workOrderOptions,
 } from "../types/expense.types";
 
 import type {
-  Expense,
-  ExpenseFormData,
+  ExpenseApiRecord,
+  CreateExpenseInput,
+  StoredPaymentStatus,
 } from "../types/expense.types";
 
+import type { Property } from "../../properties/types/property.types";
+import type { Contractor } from "../../contractors/types/contractor.types";
+import type { WorkOrder } from "../../work-orders/types/workOrder.types";
+
 interface ExpenseFormProps {
-  expense: Expense | null;
-  onSave: (data: ExpenseFormData) => void;
+  expense: ExpenseApiRecord | null;
+  properties: Property[];
+  contractors: Contractor[];
+  workOrders: WorkOrder[];
+  optionsLoading: boolean;
+  optionsError: string | null;
+  saving: boolean;
+  serverError: string | null;
+  onSave: (data: CreateExpenseInput) => Promise<void>;
   onClose: () => void;
 }
 
 function getToday() {
-  const date = new Date();
-
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return [part("year"), part("month"), part("day")].join("-");
 }
 
 const inputClass =
@@ -46,20 +56,27 @@ const labelClass =
 
 export default function ExpenseForm({
   expense,
+  properties,
+  contractors,
+  workOrders,
+  optionsLoading,
+  optionsError,
+  saving,
+  serverError,
   onSave,
   onClose,
 }: ExpenseFormProps) {
   const [formData, setFormData] =
-    useState<ExpenseFormData>(() => ({
+    useState<CreateExpenseInput>(() => ({
       title: expense?.title ?? "",
-      property: expense?.property ?? "",
-      contractor: expense?.contractor ?? "",
-      workOrder: expense?.workOrder ?? "",
+      propertyId: expense?.propertyId ?? "",
+      contractorId: expense?.contractorId ?? null,
+      workOrderId: expense?.workOrderId ?? null,
       category: expense?.category ?? "Maintenance",
       amount: expense?.amount ?? 0,
       expenseDate: expense?.expenseDate ?? getToday(),
-      dueDate: expense?.dueDate ?? "",
-      paymentStatus: expense?.paymentStatus ?? "Pending",
+      dueDate: expense?.dueDate ?? null,
+      paymentStatus: expense?.paymentStatus === "Paid" ? "Paid" : "Pending",
       paymentMethod: expense?.paymentMethod ?? "Not Paid",
       invoiceNumber: expense?.invoiceNumber ?? "",
       description: expense?.description ?? "",
@@ -67,9 +84,28 @@ export default function ExpenseForm({
 
   const [error, setError] = useState("");
 
-  function updateField<K extends keyof ExpenseFormData>(
+  const availableWorkOrders = workOrders.filter(
+    (order) => order.propertyId === formData.propertyId,
+  );
+
+  const selectedWorkOrder = availableWorkOrders.find(
+    (order) => order.id === formData.workOrderId,
+  );
+
+  const availableContractors = contractors.filter(
+    (contractor) =>
+      !selectedWorkOrder?.contractorId ||
+      contractor.id === selectedWorkOrder.contractorId,
+  );
+
+  const paymentOptions: StoredPaymentStatus[] =
+    expense?.paymentStatus === "Paid"
+      ? ["Paid"]
+      : ["Pending", "Paid"];
+
+  function updateField<K extends keyof CreateExpenseInput>(
     field: K,
-    value: ExpenseFormData[K],
+    value: CreateExpenseInput[K],
   ) {
     setFormData((previous) => ({
       ...previous,
@@ -79,22 +115,37 @@ export default function ExpenseForm({
     setError("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (saving || optionsLoading || optionsError) return;
 
     if (!formData.title.trim()) {
       setError("Please enter an expense title.");
       return;
     }
 
-    if (!formData.property) {
+    if (!properties.some((property) => property.id === formData.propertyId)) {
       setError("Please select a property.");
+      return;
+    }
+
+    if (formData.workOrderId && !selectedWorkOrder) {
+      setError("Please select a work order belonging to the selected property.");
+      return;
+    }
+
+    if (formData.contractorId &&
+        !availableContractors.some((item) => item.id === formData.contractorId)) {
+      setError("Please select a valid contractor for the selected work order.");
       return;
     }
 
     if (
       !Number.isFinite(formData.amount) ||
-      formData.amount <= 0
+      formData.amount < 0.01 ||
+      !Number.isSafeInteger(Math.round(formData.amount * 100)) ||
+      Number(formData.amount.toFixed(2)) !== formData.amount
     ) {
       setError("Please enter a valid expense amount.");
       return;
@@ -121,7 +172,7 @@ export default function ExpenseForm({
       return;
     }
 
-    onSave({
+    await onSave({
       ...formData,
       title: formData.title.trim(),
       invoiceNumber: formData.invoiceNumber.trim(),
@@ -144,7 +195,7 @@ export default function ExpenseForm({
       >
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-5">
 
           <div className="flex items-center gap-3">
 
@@ -170,6 +221,7 @@ export default function ExpenseForm({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             aria-label="Close form"
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
           >
@@ -184,15 +236,17 @@ export default function ExpenseForm({
           className="flex min-h-0 flex-1 flex-col"
         >
 
-          <div className="space-y-5 overflow-y-auto p-6">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+          <fieldset disabled={saving || optionsLoading || !!optionsError} className="min-w-0 space-y-5 border-0 p-6">
 
-            {error && (
+            {optionsLoading && <p role="status" className="text-sm text-slate-500">Loading properties, contractors and work orders...</p>}
+            {(error || serverError || optionsError) && (
               <div
                 role="alert"
                 className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
               >
                 <AlertCircle size={18} className="shrink-0" />
-                {error}
+                {error || serverError || optionsError}
               </div>
             )}
 
@@ -205,6 +259,7 @@ export default function ExpenseForm({
               <input
                 type="text"
                 required
+                maxLength={150}
                 value={formData.title}
                 onChange={(event) =>
                   updateField("title", event.target.value)
@@ -224,17 +279,22 @@ export default function ExpenseForm({
 
                 <select
                   required
-                  value={formData.property}
-                  onChange={(event) =>
-                    updateField("property", event.target.value)
-                  }
+                  value={formData.propertyId}
+                  onChange={(event) => {
+                    setFormData((previous) => ({
+                      ...previous,
+                      propertyId: event.target.value,
+                      workOrderId: null,
+                    }));
+                    setError("");
+                  }}
                   className={inputClass}
                 >
                   <option value="">Select property</option>
 
-                  {propertyOptions.map((property) => (
-                    <option key={property} value={property}>
-                      {property}
+                  {properties.map((property) => (
+                    <option key={property.id} value={property.id}>
+                      {property.name}
                     </option>
                   ))}
                 </select>
@@ -247,17 +307,17 @@ export default function ExpenseForm({
                 </span>
 
                 <select
-                  value={formData.contractor}
+                  value={formData.contractorId ?? ""}
                   onChange={(event) =>
-                    updateField("contractor", event.target.value)
+                    updateField("contractorId", event.target.value || null)
                   }
                   className={inputClass}
                 >
                   <option value="">Not assigned</option>
 
-                  {contractorOptions.map((contractor) => (
-                    <option key={contractor} value={contractor}>
-                      {contractor}
+                  {availableContractors.map((contractor) => (
+                    <option key={contractor.id} value={contractor.id}>
+                      {contractor.name}
                     </option>
                   ))}
                 </select>
@@ -270,17 +330,26 @@ export default function ExpenseForm({
                 </span>
 
                 <select
-                  value={formData.workOrder}
-                  onChange={(event) =>
-                    updateField("workOrder", event.target.value)
-                  }
+                  disabled={!formData.propertyId}
+                  value={formData.workOrderId ?? ""}
+                  onChange={(event) => {
+                    const order = availableWorkOrders.find(
+                      (item) => item.id === event.target.value,
+                    );
+                    setFormData((previous) => ({
+                      ...previous,
+                      workOrderId: order?.id ?? null,
+                      contractorId: order?.contractorId ?? previous.contractorId,
+                    }));
+                    setError("");
+                  }}
                   className={inputClass}
                 >
                   <option value="">No work order</option>
 
-                  {workOrderOptions.map((workOrder) => (
-                    <option key={workOrder} value={workOrder}>
-                      {workOrder}
+                  {availableWorkOrders.map((workOrder) => (
+                    <option key={workOrder.id} value={workOrder.id}>
+                      {workOrder.title}
                     </option>
                   ))}
                 </select>
@@ -297,7 +366,7 @@ export default function ExpenseForm({
                   onChange={(event) =>
                     updateField(
                       "category",
-                      event.target.value as ExpenseFormData["category"],
+                      event.target.value as CreateExpenseInput["category"],
                     )
                   }
                   className={inputClass}
@@ -341,6 +410,7 @@ export default function ExpenseForm({
 
                 <input
                   type="text"
+                  maxLength={100}
                   value={formData.invoiceNumber}
                   onChange={(event) =>
                     updateField(
@@ -382,9 +452,9 @@ export default function ExpenseForm({
                 <input
                   type="date"
                   min={formData.expenseDate}
-                  value={formData.dueDate}
+                  value={formData.dueDate ?? ""}
                   onChange={(event) =>
-                    updateField("dueDate", event.target.value)
+                    updateField("dueDate", event.target.value || null)
                   }
                   className={inputClass}
                 />
@@ -397,19 +467,18 @@ export default function ExpenseForm({
                 </span>
 
                 <select
+                  disabled={expense?.paymentStatus === "Paid"}
                   value={formData.paymentStatus}
                   onChange={(event) => {
                     const status =
-                      event.target.value as ExpenseFormData["paymentStatus"];
+                      event.target.value as CreateExpenseInput["paymentStatus"];
 
                     setFormData((previous) => ({
                       ...previous,
                       paymentStatus: status,
                       paymentMethod:
                         status === "Paid"
-                          ? previous.paymentMethod === "Not Paid"
-                            ? "Cash"
-                            : previous.paymentMethod
+                          ? previous.paymentMethod
                           : "Not Paid",
                     }));
 
@@ -417,7 +486,7 @@ export default function ExpenseForm({
                   }}
                   className={inputClass}
                 >
-                  {paymentStatuses.map((status) => (
+                  {paymentOptions.map((status) => (
                     <option key={status} value={status}>
                       {status}
                     </option>
@@ -437,11 +506,14 @@ export default function ExpenseForm({
                   onChange={(event) =>
                     updateField(
                       "paymentMethod",
-                      event.target.value as ExpenseFormData["paymentMethod"],
+                      event.target.value as CreateExpenseInput["paymentMethod"],
                     )
                   }
                   className={`${inputClass} disabled:bg-slate-100 disabled:text-slate-400`}
                 >
+                  {formData.paymentStatus === "Paid" && (
+                    <option value="Not Paid" disabled>Select payment method</option>
+                  )}
                   {paymentMethods
                     .filter(
                       (method) =>
@@ -466,6 +538,7 @@ export default function ExpenseForm({
 
               <textarea
                 rows={4}
+                maxLength={3000}
                 value={formData.description}
                 onChange={(event) =>
                   updateField(
@@ -478,14 +551,16 @@ export default function ExpenseForm({
               />
             </label>
 
+          </fieldset>
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+          <div className="flex shrink-0 flex-wrap justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
 
             <button
               type="button"
               onClick={onClose}
+              disabled={saving}
               className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-100"
             >
               Cancel
@@ -493,11 +568,12 @@ export default function ExpenseForm({
 
             <button
               type="submit"
+              disabled={saving || optionsLoading || !!optionsError}
               className="flex items-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1D6B55]"
             >
               <Save size={17} />
 
-              {expense ? "Update Expense" : "Save Expense"}
+              {saving ? "Saving..." : expense ? "Update Expense" : "Save Expense"}
             </button>
 
           </div>

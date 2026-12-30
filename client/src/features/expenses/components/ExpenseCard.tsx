@@ -15,17 +15,21 @@ import {
   paymentStatusStyles,
 } from "../types/expense.types";
 
-import type { Expense } from "../types/expense.types";
+import type { ExpenseApiRecord } from "../types/expense.types";
 
 interface ExpenseCardProps {
-  expense: Expense;
-  onView: (expense: Expense) => void;
-  onEdit: (expense: Expense) => void;
-  onDelete: (expense: Expense) => void;
+  expense: ExpenseApiRecord;
+  canEdit: boolean;
+  canDelete: boolean;
+  onView: (expense: ExpenseApiRecord) => void;
+  onEdit: (expense: ExpenseApiRecord) => void;
+  onDelete: (expense: ExpenseApiRecord) => void;
 }
 
 export default function ExpenseCard({
   expense,
+  canEdit,
+  canDelete,
   onView,
   onEdit,
   onDelete,
@@ -155,6 +159,7 @@ export default function ExpenseCard({
 
           <div className="flex items-center gap-2">
 
+            {canEdit && (
             <button
               type="button"
               onClick={() => onEdit(expense)}
@@ -164,7 +169,9 @@ export default function ExpenseCard({
             >
               <Pencil size={17} />
             </button>
+            )}
 
+            {canDelete && expense.paymentStatus !== "Paid" && (
             <button
               type="button"
               onClick={() => onDelete(expense)}
@@ -174,6 +181,7 @@ export default function ExpenseCard({
             >
               <Trash2 size={17} />
             </button>
+            )}
 
           </div>
         </div>

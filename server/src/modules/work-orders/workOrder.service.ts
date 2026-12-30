@@ -1,4 +1,3 @@
-
 import mongoose, {
   type HydratedDocument,
 } from "mongoose";
@@ -12,6 +11,7 @@ import Unit from "../units/unit.model.js";
 import Maintenance from "../maintenance/maintenance.model.js";
 import Contractor from "../contractors/contractor.model.js";
 import Quotation from "../quotations/quotation.model.js";
+import Expense from "../expenses/expense.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
@@ -984,6 +984,28 @@ export async function updateWorkOrder(
       },
     );
 
+  // Prevent property or contractor changes when
+  // linked financial records already exist.
+  const relationshipsChanged =
+    resolved.data.propertyId !==
+      currentData.propertyId ||
+    resolved.data.contractorId !==
+      currentData.contractorId;
+
+  if (relationshipsChanged) {
+    const hasExpenses =
+      await Expense.exists({
+        workOrderId: existing._id,
+      });
+
+    if (hasExpenses) {
+      throw new ApiError(
+        409,
+        "Cannot change the property or contractor of a work order with linked expenses.",
+      );
+    }
+  }
+
   await checkDuplicateQuotation(
     resolved.data.quotationId,
     validId,
@@ -1020,13 +1042,40 @@ export async function updateWorkOrder(
   }
 }
 
-// DELETE WORK ORDER
+/* ======================================================
+   DELETE WORK ORDER
+====================================================== */
 
 export async function deleteWorkOrder(
   id: string,
 ): Promise<void> {
   const validId =
     validateWorkOrderId(id);
+
+  const existing =
+    await WorkOrder.findById(validId);
+
+  if (!existing) {
+    throw new ApiError(
+      404,
+      "Work order not found.",
+    );
+  }
+
+  // Prevent deletion of work orders
+  // with linked financial records.
+
+  const hasExpenses =
+    await Expense.exists({
+      workOrderId: existing._id,
+    });
+
+  if (hasExpenses) {
+    throw new ApiError(
+      409,
+      "Cannot delete this work order because it has expenses.",
+    );
+  }
 
   const deleted =
     await WorkOrder.findByIdAndDelete(
