@@ -7,11 +7,12 @@ import {
 import type {
   ReportFilterValues,
   ReportFilterStatus,
+  ReportPropertyOption,
 } from "../types/report.types";
 
 interface ReportFiltersProps {
   filters: ReportFilterValues;
-  properties: string[];
+  properties: ReportPropertyOption[];
   onChange: (filters: ReportFilterValues) => void;
   onReset: () => void;
 }
@@ -84,10 +85,10 @@ export default function ReportFilters({
 
             {properties.map((property) => (
               <option
-                key={property}
-                value={property}
+                key={property.id}
+                value={property.id}
               >
-                {property}
+                {property.name}
               </option>
             ))}
           </select>

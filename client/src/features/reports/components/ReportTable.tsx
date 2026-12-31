@@ -39,7 +39,7 @@ export default function ReportTable({
             {reports.length === 1
               ? "record"
               : "records"}{" "}
-            found
+            on this page
           </p>
         </div>
 
@@ -150,7 +150,7 @@ export default function ReportTable({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#F3F8F5] p-5">
             <p className="text-sm font-medium text-slate-600">
-              Total Report Amount
+              Page Total Amount
             </p>
 
             <p className="text-lg font-bold text-[#123B32]">
