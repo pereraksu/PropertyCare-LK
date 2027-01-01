@@ -18,6 +18,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import type {
   CreateUnitInput,
   UpdateUnitInput,
@@ -184,6 +186,16 @@ export async function createUnit(
       unitNumber: input.unitNumber
         .trim()
         .toUpperCase(),
+    });
+
+    await notifyManagement({
+      title: "New unit added",
+      message: `Unit "${unit.unitNumber}" was added to "${property.name}". Status: ${unit.status}.`,
+      category: "Property",
+      priority: "Medium",
+      entityId: unit._id.toString(),
+      entityType: "Unit",
+      eventKey: `unit:${unit._id.toString()}:created`,
     });
 
     return formatUnit(
@@ -446,6 +458,38 @@ export async function updateUnit(
       );
     }
 
+    const statusChanged = existingUnit.status !== unit.status;
+    const propertyChanged = !existingUnit.propertyId.equals(unit.propertyId);
+
+    if (statusChanged || propertyChanged) {
+      const changes: string[] = [];
+
+      if (statusChanged) {
+        changes.push(`Status: ${existingUnit.status} to ${unit.status}.`);
+      }
+
+      if (propertyChanged) {
+        changes.push(`Transferred to "${property.name}".`);
+      }
+
+      await notifyManagement({
+        title: statusChanged && unit.status === "Maintenance"
+          ? "Unit requires maintenance"
+          : statusChanged && unit.status === "Vacant"
+            ? "Unit became vacant"
+            : statusChanged && unit.status === "Occupied"
+              ? "Unit occupancy updated"
+              : "Unit transferred",
+        message: `Unit "${unit.unitNumber}" at "${property.name}". ${changes.join(" ")}`,
+        // The existing notification category enum has no separate Unit category.
+        category: "Property",
+        priority: statusChanged && unit.status === "Maintenance" ? "High" : "Medium",
+        entityId: unit._id.toString(),
+        entityType: "Unit",
+        eventKey: `unit:${unit._id.toString()}:updated:${unit.updatedAt.getTime()}:${unit.status}:${unit.propertyId.toString()}`,
+      });
+    }
+
     return formatUnit(
       unit,
       property.name,
@@ -492,4 +536,15 @@ export async function deleteUnit(
       "Unit not found.",
     );
   }
+
+  // Historical notification: the deleted unit cannot be opened anymore.
+  await notifyManagement({
+    title: "Unit deleted",
+    message: `Unit "${unit.unitNumber}" was deleted.`,
+    category: "Property",
+    priority: "High",
+    entityId: null,
+    entityType: null,
+    eventKey: `unit:${unit._id.toString()}:deleted`,
+  });
 }

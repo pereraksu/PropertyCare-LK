@@ -20,6 +20,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import type {
   CreateMaintenanceInput,
   UpdateMaintenanceInput,
@@ -162,6 +164,18 @@ export async function createMaintenance(
     reportedDate: new Date(
       `${input.reportedDate}T00:00:00.000Z`,
     ),
+  });
+
+  await notifyManagement({
+    title: request.priority === "Urgent"
+      ? "Urgent maintenance request"
+      : "New maintenance request",
+    message: `"${request.title}" was created. Priority: ${request.priority}. Status: ${request.status}.`,
+    category: "Maintenance",
+    priority: request.priority,
+    entityType: "Maintenance",
+    entityId: request._id.toString(),
+    eventKey: `maintenance:${request._id.toString()}:created`,
   });
 
   return formatMaintenance(
@@ -488,6 +502,40 @@ export async function updateMaintenance(
       404,
       "Maintenance request not found.",
     );
+  }
+
+  // Only notify for meaningful status changes or escalations.
+  const statusChanged = existing.status !== request.status;
+  const priorityEscalated =
+    existing.priority !== request.priority &&
+    (request.priority === "Urgent" ||
+      (request.priority === "High" &&
+        (existing.priority === "Low" || existing.priority === "Medium")));
+
+  if (statusChanged || priorityEscalated) {
+    const changes: string[] = [];
+    if (statusChanged) {
+      changes.push(`Status: ${existing.status} to ${request.status}.`);
+    }
+    if (priorityEscalated) {
+      changes.push(`Priority: ${existing.priority} to ${request.priority}.`);
+    }
+
+    await notifyManagement({
+      title: priorityEscalated && request.priority === "Urgent"
+        ? "Urgent maintenance priority escalation"
+        : statusChanged && request.status === "Completed"
+          ? "Maintenance request completed"
+          : statusChanged
+            ? "Maintenance status updated"
+            : "Maintenance priority escalated",
+      message: `"${request.title}". ${changes.join(" ")}`,
+      category: "Maintenance",
+      priority: request.priority,
+      entityType: "Maintenance",
+      entityId: request._id.toString(),
+      eventKey: `maintenance:${request._id.toString()}:updated:${request.updatedAt.getTime()}:${request.status}:${request.priority}`,
+    });
   }
 
   return formatMaintenance(

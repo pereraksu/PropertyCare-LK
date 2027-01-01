@@ -10,12 +10,14 @@ interface NotificationListProps {
   notifications: AppNotification[];
   onToggleRead: (id: string) => void;
   onDelete: (notification: AppNotification) => void;
+  disabled?: boolean;
 }
 
 export default function NotificationList({
   notifications,
   onToggleRead,
   onDelete,
+  disabled = false,
 }: NotificationListProps) {
   if (notifications.length === 0) {
     return (
@@ -44,6 +46,7 @@ export default function NotificationList({
           notification={notification}
           onToggleRead={onToggleRead}
           onDelete={onDelete}
+          disabled={disabled}
         />
       ))}
     </div>

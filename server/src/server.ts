@@ -7,6 +7,11 @@ import {
   disconnectDatabase,
 } from "./config/database.js";
 
+import {
+  startOverdueExpenseJob,
+  stopOverdueExpenseJob,
+} from "./jobs/overdueExpense.job.js";
+
 async function startServer(): Promise<void> {
   try {
     await connectDatabase();
@@ -21,12 +26,14 @@ async function startServer(): Promise<void> {
         `Health: http://localhost:${env.PORT}/api/health`,
       );
       console.log("----------------------------------");
+      startOverdueExpenseJob();
     });
 
     server.on("error", async (error) => {
       console.error("Server error:", error);
 
       try {
+        await stopOverdueExpenseJob();
         await disconnectDatabase();
       } finally {
         process.exit(1);
@@ -49,8 +56,11 @@ async function startServer(): Promise<void> {
 
       timeout.unref();
 
+      const stopJob = stopOverdueExpenseJob();
+
       server.close(async (error) => {
         try {
+          await stopJob;
           await disconnectDatabase();
 
           clearTimeout(timeout);

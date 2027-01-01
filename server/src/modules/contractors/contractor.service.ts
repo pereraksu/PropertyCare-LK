@@ -16,6 +16,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import Expense from "../expenses/expense.model.js";
 
 import type {
@@ -105,6 +107,16 @@ export async function createContractor(
     registeredDate: new Date(
       `${input.registeredDate}T00:00:00.000Z`,
     ),
+  });
+
+  await notifyManagement({
+    title: "New contractor added",
+    message: `"${contractor.name}" was registered. Specialization: ${contractor.specialization}. Status: ${contractor.status}.`,
+    category: "Contractor",
+    priority: "Medium",
+    entityId: contractor._id.toString(),
+    entityType: "Contractor",
+    eventKey: `contractor:${contractor._id.toString()}:created`,
   });
 
   return formatContractor(contractor);
@@ -246,6 +258,10 @@ export async function updateContractor(
     );
   }
 
+  const previous = input.status !== undefined
+    ? await Contractor.findById(id).select("status")
+    : null;
+
   const contractor =
     await Contractor.findByIdAndUpdate(
       id,
@@ -265,6 +281,20 @@ export async function updateContractor(
       404,
       "Contractor not found.",
     );
+  }
+
+  if (previous && previous.status !== contractor.status) {
+    await notifyManagement({
+      title: contractor.status === "Inactive"
+        ? "Contractor became inactive"
+        : "Contractor status updated",
+      message: `"${contractor.name}": status changed from ${previous.status} to ${contractor.status}.`,
+      category: "Contractor",
+      priority: contractor.status === "Inactive" ? "High" : "Medium",
+      entityId: contractor._id.toString(),
+      entityType: "Contractor",
+      eventKey: `contractor:${contractor._id.toString()}:status:${contractor.updatedAt.getTime()}:${contractor.status}`,
+    });
   }
 
   return formatContractor(contractor);
@@ -320,4 +350,14 @@ const hasExpenses = await Expense.exists({
       "Contractor not found.",
     );
   }
+
+  await notifyManagement({
+    title: "Contractor deleted",
+    message: `"${contractor.name}" was deleted.`,
+    category: "Contractor",
+    priority: "High",
+    entityId: null,
+    entityType: null,
+    eventKey: `contractor:${contractor._id.toString()}:deleted`,
+  });
 }

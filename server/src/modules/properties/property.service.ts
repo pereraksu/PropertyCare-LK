@@ -20,6 +20,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import Expense from "../expenses/expense.model.js";
 
 import type {
@@ -83,6 +85,16 @@ export async function createProperty(
 ): Promise<PropertyResponse> {
   const property =
     await Property.create(input);
+
+  await notifyManagement({
+    title: "New property added",
+    message: `"${property.name}" was added. Status: ${property.status}.`,
+    category: "Property",
+    priority: "Medium",
+    entityType: "Property",
+    entityId: property._id.toString(),
+    eventKey: `property:${property._id.toString()}:created`,
+  });
 
   return formatProperty(property);
 }
@@ -178,6 +190,11 @@ export async function updateProperty(
 ): Promise<PropertyResponse> {
   validatePropertyId(id);
 
+  // Read the previous status only when a status update is requested.
+  const previous = input.status !== undefined
+    ? await Property.findById(id).select("status")
+    : null;
+
   const property =
     await Property.findByIdAndUpdate(
       id,
@@ -195,6 +212,18 @@ export async function updateProperty(
       404,
       "Property not found.",
     );
+  }
+
+  if (previous && previous.status !== property.status) {
+    await notifyManagement({
+      title: "Property status updated",
+      message: `"${property.name}": status changed from ${previous.status} to ${property.status}.`,
+      category: "Property",
+      priority: "Medium",
+      entityType: "Property",
+      entityId: property._id.toString(),
+      eventKey: `property:${property._id.toString()}:status:${property.updatedAt.getTime()}:${property.status}`,
+    });
   }
 
   return formatProperty(property);
@@ -282,4 +311,16 @@ if (hasExpenses) {
       "Property not found.",
     );
   }
+
+  // A deleted property is historical; keep the ID in its event key,
+  // but do not expose a link to a record that no longer exists.
+  await notifyManagement({
+    title: "Property deleted",
+    message: `"${deletedProperty.name}" was deleted.`,
+    category: "Property",
+    priority: "High",
+    entityType: null,
+    entityId: null,
+    eventKey: `property:${deletedProperty._id.toString()}:deleted`,
+  });
 }

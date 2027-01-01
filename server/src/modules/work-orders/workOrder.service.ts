@@ -15,6 +15,8 @@ import Expense from "../expenses/expense.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import {
   validateWorkOrderId,
   validateWorkOrderRules,
@@ -516,6 +518,18 @@ export async function createWorkOrder(
       await WorkOrder.create(
         toDatabaseData(resolved.data),
       );
+
+    await notifyManagement({
+      title: workOrder.priority === "Urgent"
+        ? "Urgent work order created"
+        : "New work order created",
+      message: `"${workOrder.title}" was created for "${resolved.names.property}". Status: ${workOrder.status}. Contractor: ${resolved.names.contractor || "Not assigned"}.`,
+      category: "Work Order",
+      priority: workOrder.priority === "Urgent" ? "Urgent" : "Medium",
+      entityId: workOrder._id.toString(),
+      entityType: "WorkOrder",
+      eventKey: `work-order:${workOrder._id.toString()}:created`,
+    });
 
     return formatWorkOrder(
       workOrder,
@@ -1033,6 +1047,60 @@ export async function updateWorkOrder(
       );
     }
 
+    const statusChanged = currentData.status !== updated.status;
+    const contractorId = updated.contractorId?.toString() ?? null;
+    const contractorChanged = currentData.contractorId !== contractorId;
+    const priorityEscalated =
+      currentData.priority !== updated.priority &&
+      (updated.priority === "Urgent" ||
+        (updated.priority === "High" &&
+          (currentData.priority === "Low" || currentData.priority === "Medium")));
+
+    if (statusChanged || contractorChanged || priorityEscalated) {
+      const changes: string[] = [];
+
+      if (statusChanged) {
+        changes.push(`Status: ${currentData.status} to ${updated.status}.`);
+      }
+
+      if (contractorChanged) {
+        changes.push(contractorId
+          ? `Contractor assigned: ${resolved.names.contractor}.`
+          : "Contractor assignment removed.");
+      }
+
+      if (priorityEscalated) {
+        changes.push(`Priority: ${currentData.priority} to ${updated.priority}.`);
+      }
+
+      await notifyManagement({
+        title: priorityEscalated && updated.priority === "Urgent"
+          ? "Urgent work order"
+          : statusChanged && updated.status === "Completed"
+            ? "Work order completed"
+            : statusChanged && updated.status === "Cancelled"
+              ? "Work order cancelled"
+              : statusChanged && updated.status === "In Progress"
+                ? "Work order in progress"
+                : statusChanged
+                  ? "Work order status updated"
+                  : contractorChanged
+                    ? "Contractor assignment updated"
+                    : "Work order priority escalated",
+        message: `"${updated.title}". ${changes.join(" ")}`,
+        category: "Work Order",
+        priority: priorityEscalated && updated.priority === "Urgent"
+          ? "Urgent"
+          : (statusChanged && updated.status === "Cancelled") ||
+              (priorityEscalated && updated.priority === "High")
+            ? "High"
+            : "Medium",
+        entityId: updated._id.toString(),
+        entityType: "WorkOrder",
+        eventKey: `work-order:${updated._id.toString()}:updated:${updated.updatedAt.getTime()}:${updated.status}:${updated.priority}:${contractorId ?? "unassigned"}`,
+      });
+    }
+
     return formatWorkOrder(
       updated,
       resolved.names,
@@ -1088,4 +1156,14 @@ export async function deleteWorkOrder(
       "Work order not found.",
     );
   }
+
+  await notifyManagement({
+    title: "Work order deleted",
+    message: `"${deleted.title}" was deleted.`,
+    category: "Work Order",
+    priority: "High",
+    entityId: null,
+    entityType: null,
+    eventKey: `work-order:${deleted._id.toString()}:deleted`,
+  });
 }

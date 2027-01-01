@@ -13,6 +13,7 @@ import quotationRoutes from "./modules/quotations/quotation.routes.js";
 import workOrderRoutes from "./modules/work-orders/workOrder.routes.js";
 import expenseRoutes from "./modules/expenses/expense.routes.js";
 import reportRoutes from "./modules/reports/report.routes.js";
+import notificationRoutes from "./modules/notifications/notification.routes.js";
 
 
 import { env } from "./config/env.js";
@@ -158,6 +159,7 @@ app.use("/api/quotations", quotationRoutes);
 app.use("/api/work-orders", workOrderRoutes);
 app.use("/api/expenses", expenseRoutes);
 app.use("/api/reports", reportRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // 404 middleware
 

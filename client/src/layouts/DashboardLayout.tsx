@@ -31,6 +31,8 @@ import {
 
 import { useAuth } from "../features/auth/hooks/useAuth";
 
+import { useNotificationSummary } from "../features/notifications/hooks/useNotifications";
+
 import { getErrorMessage } from "../features/auth/api/auth.api";
 
 const navigation = [
@@ -144,6 +146,15 @@ export default function DashboardLayout() {
   const navigate = useNavigate();
 
   const { user, logout } = useAuth();
+
+  const { unreadCount, error: notificationError } =
+    useNotificationSummary();
+
+  const notificationLabel = notificationError
+    ? "Notifications (unread count unavailable)"
+    : unreadCount === undefined
+      ? "Notifications"
+      : `Notifications (${unreadCount} unread)`;
 
   const currentPage =
     pageTitles[location.pathname] || "Workspace";
@@ -353,7 +364,8 @@ export default function DashboardLayout() {
 
             <NavLink
               to="/notifications"
-              aria-label="Notifications"
+              aria-label={notificationLabel}
+              title={notificationLabel}
               onClick={() => setProfileOpen(false)}
               className={({ isActive }) =>
                 `relative rounded-lg p-2 transition ${
@@ -365,7 +377,14 @@ export default function DashboardLayout() {
             >
               <Bell size={20} />
 
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+              {!notificationError && unreadCount !== undefined && unreadCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1D6B55] px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-white"
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
             </NavLink>
 
             <div className="hidden h-8 w-px bg-slate-200 sm:block" />

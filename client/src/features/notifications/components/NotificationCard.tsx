@@ -22,6 +22,7 @@ interface NotificationCardProps {
   notification: AppNotification;
   onToggleRead: (id: string) => void;
   onDelete: (notification: AppNotification) => void;
+  disabled?: boolean;
 }
 
 const categoryStyles = {
@@ -86,6 +87,7 @@ export default function NotificationCard({
   notification,
   onToggleRead,
   onDelete,
+  disabled = false,
 }: NotificationCardProps) {
   const isUnread = notification.status === "Unread";
 
@@ -153,8 +155,9 @@ export default function NotificationCard({
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/70 pt-4">
         <button
           type="button"
+          disabled={disabled}
           onClick={() => onToggleRead(notification.id)}
-          className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#1D6B55] transition hover:bg-[#E9F4EF]"
+          className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#1D6B55] transition hover:bg-[#E9F4EF] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isUnread ? (
             <CheckCheck size={16} />
@@ -167,10 +170,11 @@ export default function NotificationCard({
 
         <button
           type="button"
+          disabled={disabled}
           aria-label={`Delete ${notification.title}`}
           title="Delete notification"
           onClick={() => onDelete(notification)}
-          className="rounded-lg p-2 text-red-500 transition hover:bg-red-50"
+          className="rounded-lg p-2 text-red-500 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Trash2 size={17} />
         </button>

@@ -14,6 +14,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import {
   validateExpenseId,
   validateExpenseRules,
@@ -416,6 +418,25 @@ export async function createExpense(
     await Expense.create(
       toDatabaseData(input),
     );
+
+  const paymentStatus = calculatePaymentStatus(expense);
+  const dueDate = expense.dueDate ? formatDate(expense.dueDate) : null;
+  const expenseId = expense._id.toString();
+
+  await notifyManagement({
+    title: paymentStatus === "Overdue"
+      ? "Expense payment overdue"
+      : "New expense recorded",
+    message: `"${expense.title}" was recorded for "${names.property}". Amount: Rs. ${expense.amount.toLocaleString("en-LK")}. Payment status: ${paymentStatus}.${dueDate ? ` Due date: ${dueDate}.` : ""}`,
+    category: "Expense",
+    priority: paymentStatus === "Overdue" ? "High" : "Medium",
+    entityId: expenseId,
+    entityType: "Expense",
+    // Use the same key as the future scheduled overdue alert.
+    eventKey: paymentStatus === "Overdue"
+      ? `expense:${expenseId}:overdue:${dueDate}`
+      : `expense:${expenseId}:created`,
+  });
 
   return formatExpense(
     expense,
@@ -892,6 +913,37 @@ export async function updateExpense(
     );
   }
 
+  // Compare both records using the same Sri Lanka calendar date.
+  const today = getSriLankaToday();
+  const previousStatus = calculatePaymentStatus(existing, today);
+  const paymentStatus = calculatePaymentStatus(updated, today);
+  const previousDueDate = existing.dueDate ? formatDate(existing.dueDate) : null;
+  const dueDate = updated.dueDate ? formatDate(updated.dueDate) : null;
+
+  // A newly overdue due date receives one alert per expense/due date.
+  const newlyOverdue = paymentStatus === "Overdue" &&
+    (previousStatus !== "Overdue" || previousDueDate !== dueDate);
+
+  if (previousStatus !== paymentStatus || newlyOverdue) {
+    const expenseId = updated._id.toString();
+
+    await notifyManagement({
+      title: paymentStatus === "Paid"
+        ? "Expense payment completed"
+        : newlyOverdue
+          ? "Expense payment overdue"
+          : "Payment status updated",
+      message: `"${updated.title}". Amount: Rs. ${updated.amount.toLocaleString("en-LK")}. ${previousStatus === paymentStatus ? `Payment status: ${paymentStatus}.` : `Payment status: ${previousStatus} to ${paymentStatus}.`}${dueDate ? ` Due date: ${dueDate}.` : ""}`,
+      category: "Expense",
+      priority: newlyOverdue ? "High" : "Medium",
+      entityId: expenseId,
+      entityType: "Expense",
+      eventKey: newlyOverdue
+        ? `expense:${expenseId}:overdue:${dueDate}`
+        : `expense:${expenseId}:status:${updated.updatedAt.getTime()}:${paymentStatus}`,
+    });
+  }
+
   return formatExpense(
     updated,
     names,
@@ -919,6 +971,16 @@ export async function deleteExpense(
     });
 
   if (deleted) {
+    await notifyManagement({
+      title: "Expense deleted",
+      message: `"${deleted.title}" was deleted.`,
+      category: "Expense",
+      priority: "High",
+      entityId: null,
+      entityType: null,
+      eventKey: `expense:${deleted._id.toString()}:deleted`,
+    });
+
     return;
   }
 

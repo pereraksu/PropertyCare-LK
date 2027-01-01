@@ -14,6 +14,8 @@ import WorkOrder from "../work-orders/workOrder.model.js";
 
 import { ApiError } from "../../utils/ApiError.js";
 
+import { notifyManagement } from "../notifications/notification.events.js";
+
 import {
   validateQuotationDates,
 } from "./quotation.validation.js";
@@ -246,6 +248,16 @@ export async function createQuotation(
     validUntil: new Date(
       `${input.validUntil}T00:00:00.000Z`,
     ),
+  });
+
+  await notifyManagement({
+    title: "New quotation received",
+    message: `"${quotation.title}" was created for "${property.name}". Status: ${quotation.status}.`,
+    category: "Quotation",
+    priority: "Medium",
+    entityId: quotation._id.toString(),
+    entityType: "Quotation",
+    eventKey: `quotation:${quotation._id.toString()}:created`,
   });
 
   return formatQuotation(
@@ -655,6 +667,22 @@ export async function updateQuotation(
     );
   }
 
+  if (existingQuotation.status !== updatedQuotation.status) {
+    await notifyManagement({
+      title: updatedQuotation.status === "Approved"
+        ? "Quotation approved"
+        : updatedQuotation.status === "Rejected"
+          ? "Quotation rejected"
+          : "Quotation status updated",
+      message: `"${updatedQuotation.title}": status changed from ${existingQuotation.status} to ${updatedQuotation.status}.`,
+      category: "Quotation",
+      priority: updatedQuotation.status === "Pending" ? "Medium" : "High",
+      entityId: updatedQuotation._id.toString(),
+      entityType: "Quotation",
+      eventKey: `quotation:${updatedQuotation._id.toString()}:status:${updatedQuotation.updatedAt.getTime()}:${updatedQuotation.status}`,
+    });
+  }
+
   return formatQuotation(
     updatedQuotation,
     property.name,
@@ -688,4 +716,14 @@ export async function deleteQuotation(
       "Quotation not found.",
     );
   }
+
+  await notifyManagement({
+    title: "Quotation deleted",
+    message: `"${quotation.title}" was deleted.`,
+    category: "Quotation",
+    priority: "High",
+    entityId: null,
+    entityType: null,
+    eventKey: `quotation:${quotation._id.toString()}:deleted`,
+  });
 }
