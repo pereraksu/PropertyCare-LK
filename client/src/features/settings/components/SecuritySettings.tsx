@@ -12,6 +12,9 @@ import {
   KeyRound,
 } from "lucide-react";
 
+import { getSettingsErrorMessage } from "../api/settings.api";
+import type { ChangePasswordInput } from "../types/settings.api.types";
+
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white py-3 pl-4 pr-12 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
 
@@ -66,7 +69,9 @@ function PasswordField({
   );
 }
 
-export default function SecuritySettings() {
+export default function SecuritySettings({ onChangePassword }: {
+  onChangePassword: (input: ChangePasswordInput) => Promise<unknown>;
+}) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -92,8 +97,8 @@ export default function SecuritySettings() {
       valid: /[0-9]/.test(newPassword),
     },
     {
-      label: "At least one special character",
-      valid: /[^A-Za-z0-9\s]/.test(newPassword),
+      label: "At most 72 UTF-8 bytes",
+      valid: newPassword.length > 0 && new TextEncoder().encode(newPassword).length <= 72,
     },
   ];
 
@@ -101,23 +106,11 @@ export default function SecuritySettings() {
     (requirement) => requirement.valid,
   ).length;
 
-  const strengthLabel =
-    strength === 0
-      ? "Not entered"
-      : strength <= 2
-        ? "Weak"
-        : strength <= 4
-          ? "Medium"
-          : "Strong";
-
+  const strengthLabel = `${strength}/${requirements.length} met`;
   const strengthColor =
-    strength <= 2
-      ? "bg-red-500"
-      : strength <= 4
-        ? "bg-amber-500"
-        : "bg-emerald-500";
+    strength === requirements.length ? "bg-emerald-500" : "bg-amber-500";
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError("");
@@ -143,13 +136,21 @@ export default function SecuritySettings() {
       return;
     }
 
-    setMessage(
-      "Password validation successful. Connect the authentication API to complete the password change.",
-    );
+    if (new TextEncoder().encode(currentPassword).length > 72) {
+      setError("Current password is too long.");
+      return;
+    }
 
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
+    try {
+      await onChangePassword({ currentPassword, newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setMessage("Password changed. Please sign in again.");
+    } catch (error) {
+      setError(getSettingsErrorMessage(error));
+      setCurrentPassword("");
+    }
   }
 
   return (
@@ -179,8 +180,8 @@ export default function SecuritySettings() {
           </p>
 
           <p className="mt-1 text-xs leading-relaxed text-blue-600">
-            Password changes require a connected authentication
-            service. This form currently provides validation only.
+            Changing your password signs you out of the current session.
+            Sign in again using your new password.
           </p>
         </div>
       </div>
@@ -213,7 +214,7 @@ export default function SecuritySettings() {
         <div>
           <div className="mb-2 flex items-center justify-between">
             <p className="text-xs font-medium text-slate-500">
-              Password Strength
+              Requirements met
             </p>
 
             <p className="text-xs font-semibold text-slate-600">
@@ -292,7 +293,7 @@ export default function SecuritySettings() {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55] sm:w-auto"
           >
             <KeyRound size={17} />
-            Validate Password Change
+            Change Password
           </button>
         </div>
       </form>

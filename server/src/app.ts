@@ -15,6 +15,7 @@ import expenseRoutes from "./modules/expenses/expense.routes.js";
 import reportRoutes from "./modules/reports/report.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
+import settingsRoutes from "./modules/settings/settings.routes.js";
 
 
 import { env } from "./config/env.js";
@@ -162,6 +163,7 @@ app.use("/api/expenses", expenseRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/settings", settingsRoutes);
 
 // 404 middleware
 

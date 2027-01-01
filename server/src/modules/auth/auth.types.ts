@@ -1,9 +1,24 @@
+import type {
+  NotificationSettingsData,
+  GeneralSettingsData,
+} from "../settings/settings.types.js";
+
 
 import type { Request } from "express";
 
 export type UserRole = "admin" | "manager" | "staff";
 
 export interface IUser {
+  profilePhone?: string;
+
+  profileBio?: string;
+
+  profileAvatar?: string;
+
+  notificationPreferences?: NotificationSettingsData;
+
+  generalPreferences?: GeneralSettingsData;
+
   name: string;
   email: string;
   password: string;

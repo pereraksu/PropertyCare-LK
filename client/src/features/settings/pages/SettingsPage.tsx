@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import {
-  Settings,
   UserRound,
   Building2,
   ShieldCheck,
@@ -9,6 +8,7 @@ import {
   AlertCircle,
   X,
   Info,
+  RefreshCw,
 } from "lucide-react";
 
 import SettingsTabs from "../components/SettingsTabs";
@@ -18,115 +18,84 @@ import SecuritySettings from "../components/SecuritySettings";
 import NotificationSettings from "../components/NotificationSettings";
 import GeneralSettings from "../components/GeneralSettings";
 
-import { mockSettings } from "../data/mockSettings";
-
-import type {
-  AppSettings,
-  SettingsTab,
-} from "../types/settings.types";
-
-const STORAGE_KEY = "propertycare-settings-v1";
-
-function loadSettings(): AppSettings {
-  try {
-    const storedSettings = localStorage.getItem(STORAGE_KEY);
-
-    if (storedSettings) {
-      const parsed = JSON.parse(storedSettings) as Partial<AppSettings>;
-
-      return {
-        profile: {
-          ...mockSettings.profile,
-          ...parsed.profile,
-        },
-        company: {
-          ...mockSettings.company,
-          ...parsed.company,
-        },
-        notifications: {
-          ...mockSettings.notifications,
-          ...parsed.notifications,
-        },
-        general: {
-          ...mockSettings.general,
-          ...parsed.general,
-        },
-      };
-    }
-  } catch {
-    return mockSettings;
-  }
-
-  return mockSettings;
-}
+import { useSettings } from "../hooks/useSettings";
+import { getSettingsErrorMessage } from "../api/settings.api";
+import type { SettingsTab } from "../types/settings.types";
 
 export default function SettingsPage() {
-  const [settings, setSettings] =
-    useState<AppSettings>(loadSettings);
-
-  const [activeTab, setActiveTab] =
-    useState<SettingsTab>("profile");
-
+  const {
+    settings, loading, refreshing, saving, enabled, error,
+    refresh, saveProfile, saveCompany, saveNotifications, saveGeneral, changePassword,
+  } = useSettings();
+  const [selectedTab, setSelectedTab] = useState<SettingsTab>("profile");
   const [notification, setNotification] = useState("");
-  const [storageError, setStorageError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!notification) return;
-
-    const timer = window.setTimeout(() => {
-      setNotification("");
-    }, 3500);
-
+    const timer = window.setTimeout(() => setNotification(""), 3500);
     return () => window.clearTimeout(timer);
   }, [notification]);
 
-  function saveSettings<K extends keyof AppSettings>(
-    section: K,
-    data: AppSettings[K],
-  ) {
-    const updatedSettings: AppSettings = {
-      ...settings,
-      [section]: data,
-    };
-
+  async function saveSettings(save: () => Promise<unknown>) {
+    setSaveError("");
+    setNotification("");
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(updatedSettings),
-      );
-
-      setSettings(updatedSettings);
-      setStorageError("");
-
+      await save();
+      setRevision((previous) => previous + 1);
       setNotification("Settings saved successfully.");
-    } catch {
-      setNotification("");
-
-      setStorageError(
-        "Unable to save settings to browser storage. Please try again.",
-      );
+    } catch (error) {
+      setSaveError(getSettingsErrorMessage(error));
     }
   }
 
+  if (!settings) {
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <h1 className="text-2xl font-bold text-[#123B32]">Settings</h1>
+        {enabled && loading ? (
+          <p role="status" className="mt-4 text-sm text-slate-500">Loading account settings…</p>
+        ) : (
+          <div role="alert" className="mt-4 space-y-3 text-sm text-slate-600">
+            <p>{error || "Your account settings are not available. Please sign in again."}</p>
+            {enabled && <button type="button" onClick={() => void refresh()} disabled={refreshing}
+              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold">Retry</button>}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const permissions = settings.permissions;
+  const allowedTabs: SettingsTab[] = [];
+  if (permissions.canEditProfile) allowedTabs.push("profile");
+  if (permissions.canEditCompanySettings && settings.company) allowedTabs.push("company");
+  if (permissions.canChangePassword) allowedTabs.push("security");
+  if (permissions.canEditNotificationPreferences) allowedTabs.push("notifications");
+  if (permissions.canEditGeneralPreferences) allowedTabs.push("general");
+
+  const activeTab = allowedTabs.includes(selectedTab) ? selectedTab : allowedTabs[0];
+  const roleLabel = { admin: "Administrator", manager: "Manager", staff: "Staff" }[settings.account.role];
   const summaryCards = [
     {
       title: "Account Role",
-      value: settings.profile.role,
+      value: roleLabel,
       description: "Current account role",
       icon: UserRound,
       color: "bg-[#E9F4EF] text-[#1D6B55]",
     },
     {
       title: "Organization",
-      value: settings.company.companyName,
+      value: settings.organizationName,
       description: "Registered organization",
       icon: Building2,
       color: "bg-blue-50 text-blue-600",
     },
     {
       title: "Security",
-      value: "Local Demo",
-      description: "Authentication integration pending",
+      value: settings.account.isActive ? "Active" : "Inactive",
+      description: "Account status",
       icon: ShieldCheck,
       color: "bg-emerald-50 text-emerald-600",
     },
@@ -150,10 +119,11 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-[#123B32] shadow-sm">
-          <Settings size={18} />
-          Account Settings
-        </div>
+        <button type="button" onClick={() => void refresh().then((result) => { if (result.isSuccess) setRevision((previous) => previous + 1); })} disabled={saving || refreshing}
+          className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-[#123B32] shadow-sm disabled:opacity-50">
+          <RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />
+          {refreshing ? "Refreshing" : "Refresh"}
+        </button>
       </section>
 
       {/* Success Notification */}
@@ -179,8 +149,8 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Storage Error */}
-      {storageError && (
+      {/* Save Error */}
+      {saveError && (
         <div
           role="alert"
           className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700"
@@ -188,13 +158,13 @@ export default function SettingsPage() {
           <AlertCircle size={21} className="shrink-0" />
 
           <p className="flex-1 text-sm">
-            {storageError}
+            {saveError}
           </p>
 
           <button
             type="button"
             aria-label="Dismiss error"
-            onClick={() => setStorageError("")}
+            onClick={() => setSaveError("")}
             className="rounded-lg p-1 hover:bg-red-100"
           >
             <X size={18} />
@@ -241,47 +211,57 @@ export default function SettingsPage() {
       {/* Settings Content */}
       <section className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
         {/* Settings Navigation */}
-        <SettingsTabs
+        {activeTab && <SettingsTabs
           activeTab={activeTab}
-          onChange={setActiveTab}
-        />
+          allowedTabs={allowedTabs}
+          onChange={setSelectedTab}
+          disabled={saving}
+        />}
 
-        {/* Active Settings Panel */}
-        <div className="min-w-0">
+        <fieldset disabled={saving} className="min-w-0 disabled:opacity-75">
+          {saving && <p role="status" className="mb-3 text-sm font-medium text-[#1D6B55]">Saving changes…</p>}
           {activeTab === "profile" && (
             <ProfileSettings
-              data={settings.profile}
-              onSave={(data) => saveSettings("profile", data)}
+              key={`${settings.account.id}-profile-${revision}`}
+              data={{ ...settings.profile, role: roleLabel }}
+              onSave={(data) => void saveSettings(() => saveProfile({
+                fullName: data.fullName,
+                phone: data.phone,
+                avatar: data.avatar,
+                bio: data.bio,
+              }))}
             />
           )}
-
-          {activeTab === "company" && (
+          {activeTab === "company" && settings.company && (
             <CompanySettings
+              key={`${settings.account.id}-company-${revision}`}
               data={settings.company}
-              onSave={(data) => saveSettings("company", data)}
+              onSave={(data) => void saveSettings(() => saveCompany(data))}
             />
           )}
-
           {activeTab === "security" && (
-            <SecuritySettings />
+            <SecuritySettings
+              key={settings.account.id}
+              onChangePassword={changePassword}
+            />
           )}
-
           {activeTab === "notifications" && (
             <NotificationSettings
+              key={`${settings.account.id}-notifications-${revision}`}
               data={settings.notifications}
-              onSave={(data) =>
-                saveSettings("notifications", data)
-              }
+              capabilities={settings.capabilities}
+              isManagement={settings.account.role !== "staff"}
+              onSave={(data) => void saveSettings(() => saveNotifications(data))}
             />
           )}
-
           {activeTab === "general" && (
             <GeneralSettings
+              key={`${settings.account.id}-general-${revision}`}
               data={settings.general}
-              onSave={(data) => saveSettings("general", data)}
+              onSave={(data) => void saveSettings(() => saveGeneral(data))}
             />
           )}
-        </div>
+        </fieldset>
       </section>
 
       {/* Information Banner */}
@@ -292,16 +272,15 @@ export default function SettingsPage() {
         />
 
         <p className="text-xs leading-relaxed text-slate-500">
-          Your settings are stored in this browser. Account
-          synchronization, authentication and system-wide
-          preferences will be available after backend integration.
+          Settings are saved to your account. Company settings are
+          available only to authorized administrators.
         </p>
       </section>
 
       {/* Footer */}
       <footer className="border-t border-slate-200 py-5 text-center">
         <p className="text-xs text-slate-400">
-          © 2026 PropertyCare LK. All rights reserved.
+          © {new Date().getFullYear()} PropertyCare LK. All rights reserved.
         </p>
       </footer>
     </div>

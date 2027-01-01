@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 
 import type {
-  GeneralSettingsData,
   SettingsFormProps,
 } from "../types/settings.types";
+
+import type { GeneralPreferences } from "../types/settings.api.types";
 
 const selectClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-[#1D6B55] focus:ring-2 focus:ring-[#1D6B55]/10";
@@ -25,12 +26,12 @@ const selectClass =
 export default function GeneralSettings({
   data,
   onSave,
-}: SettingsFormProps<GeneralSettingsData>) {
+}: SettingsFormProps<GeneralPreferences>) {
   const [form, setForm] = useState(data);
 
-  function updateField<K extends keyof GeneralSettingsData>(
+  function updateField<K extends keyof GeneralPreferences>(
     field: K,
-    value: GeneralSettingsData[K],
+    value: GeneralPreferences[K],
   ) {
     setForm((previous) => ({
       ...previous,
@@ -92,19 +93,15 @@ export default function GeneralSettings({
               id="settings-currency"
               value={form.currency}
               onChange={(event) =>
-                updateField("currency", event.target.value)
+                updateField("currency", event.target.value as GeneralPreferences["currency"])
               }
               className={selectClass}
             >
               <option value="LKR">LKR - Sri Lankan Rupee</option>
-              <option value="USD">USD - US Dollar</option>
-              <option value="EUR">EUR - Euro</option>
-              <option value="GBP">GBP - British Pound</option>
-              <option value="INR">INR - Indian Rupee</option>
             </select>
 
             <p className="mt-2 text-xs text-slate-400">
-              Preferred currency for financial records.
+              Financial records use Sri Lankan rupees (LKR).
             </p>
           </div>
 
@@ -121,7 +118,7 @@ export default function GeneralSettings({
               id="settings-timezone"
               value={form.timezone}
               onChange={(event) =>
-                updateField("timezone", event.target.value)
+                updateField("timezone", event.target.value as GeneralPreferences["timezone"])
               }
               className={selectClass}
             >
@@ -158,7 +155,7 @@ export default function GeneralSettings({
               id="settings-language"
               value={form.language}
               onChange={(event) =>
-                updateField("language", event.target.value)
+                updateField("language", event.target.value as GeneralPreferences["language"])
               }
               className={selectClass}
             >
@@ -181,7 +178,7 @@ export default function GeneralSettings({
               id="settings-date-format"
               value={form.dateFormat}
               onChange={(event) =>
-                updateField("dateFormat", event.target.value)
+                updateField("dateFormat", event.target.value as GeneralPreferences["dateFormat"])
               }
               className={selectClass}
             >
@@ -211,7 +208,7 @@ export default function GeneralSettings({
             onChange={(event) =>
               updateField(
                 "itemsPerPage",
-                Number(event.target.value),
+                Number(event.target.value) as GeneralPreferences["itemsPerPage"],
               )
             }
             className={selectClass}
@@ -231,9 +228,9 @@ export default function GeneralSettings({
           <Info size={18} className="shrink-0 text-blue-600" />
 
           <p className="text-xs leading-relaxed text-blue-700">
-            Preferences are saved locally. Application-wide
-            language, currency formatting and pagination will
-            be connected during system integration.
+            Preferences are saved to your account. Application-wide
+            language, timezone, date formatting and pagination are
+            not yet applied by other modules.
           </p>
         </div>
 

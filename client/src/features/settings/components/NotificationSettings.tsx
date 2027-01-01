@@ -18,6 +18,8 @@ import type {
   SettingsFormProps,
 } from "../types/settings.types";
 
+import type { SettingsCapabilities } from "../types/settings.api.types";
+
 const groups = [
   {
     title: "Notification Channels",
@@ -90,7 +92,12 @@ const groups = [
 export default function NotificationSettings({
   data,
   onSave,
-}: SettingsFormProps<NotificationSettingsData>) {
+  capabilities,
+  isManagement,
+}: SettingsFormProps<NotificationSettingsData> & {
+  capabilities: SettingsCapabilities;
+  isManagement: boolean;
+}) {
   const [form, setForm] = useState(data);
 
   function toggleSetting(
@@ -102,7 +109,15 @@ export default function NotificationSettings({
     }));
   }
 
-  const enabledCount = Object.values(form).filter(Boolean).length;
+  function available(key: keyof NotificationSettingsData): boolean {
+    if (key === "emailNotifications") return capabilities.emailDeliveryAvailable;
+    if (key === "weeklyReports") return capabilities.weeklyReportsAvailable;
+    return true;
+  }
+
+  const availableKeys = (Object.keys(form) as (keyof NotificationSettingsData)[])
+    .filter(available);
+  const enabledCount = availableKeys.filter((key) => form[key]).length;
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -134,9 +149,15 @@ export default function NotificationSettings({
         </div>
 
         <span className="text-xl font-bold text-[#1D6B55]">
-          {enabledCount}/8
+          {enabledCount}/{availableKeys.length}
         </span>
       </div>
+
+      <p className="mt-4 rounded-xl bg-blue-50 p-3 text-xs text-blue-700">
+        {isManagement
+          ? "The system notification switch controls automatic in-app delivery. Category preferences apply when it is on."
+          : "Preferences are stored for your account. Automatic management notifications are currently delivered only to administrators and managers."}
+      </p>
 
       <div className="mt-7 space-y-7">
         {groups.map((group) => (
@@ -148,7 +169,8 @@ export default function NotificationSettings({
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const enabled = form[item.key];
+                const supported = available(item.key);
+                const enabled = supported && form[item.key];
 
                 return (
                   <div
@@ -167,7 +189,7 @@ export default function NotificationSettings({
                       </p>
 
                       <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                        {item.description}
+                        {supported ? item.description : "Not available yet."}
                       </p>
                     </div>
 
@@ -175,9 +197,10 @@ export default function NotificationSettings({
                       type="button"
                       role="switch"
                       aria-checked={enabled}
+                      disabled={!supported}
                       aria-label={item.title}
                       onClick={() => toggleSetting(item.key)}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                         enabled
                           ? "bg-[#1D6B55]"
                           : "bg-slate-300"
@@ -211,7 +234,11 @@ export default function NotificationSettings({
 
         <button
           type="button"
-          onClick={() => onSave(form)}
+          onClick={() => onSave({
+            ...form,
+            emailNotifications: capabilities.emailDeliveryAvailable && form.emailNotifications,
+            weeklyReports: capabilities.weeklyReportsAvailable && form.weeklyReports,
+          })}
           className="flex items-center justify-center gap-2 rounded-xl bg-[#123B32] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D6B55]"
         >
           <Save size={17} />

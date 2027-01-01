@@ -55,8 +55,8 @@ export default function ProfileSettings({
       return;
     }
 
-    if (file.size > 1024 * 1024) {
-      setError("Profile image must be smaller than 1 MB.");
+    if (file.size > 512 * 1024) {
+      setError("Profile image must be 512 KB or smaller.");
       return;
     }
 
@@ -187,7 +187,7 @@ export default function ProfileSettings({
             </div>
 
             <p className="mt-3 text-xs text-slate-400">
-              JPG, PNG or WebP. Maximum size 1 MB.
+              JPG, PNG or WebP. Maximum size 512 KB.
             </p>
           </div>
         </div>
@@ -227,12 +227,13 @@ export default function ProfileSettings({
               type="email"
               required
               value={form.email}
-              onChange={(event) =>
-                updateField("email", event.target.value)
-              }
-              className={inputClass}
-              placeholder="Enter email address"
+              readOnly
+              className={`${inputClass} cursor-not-allowed bg-slate-50`}
+              aria-describedby="profile-email-help"
             />
+            <p id="profile-email-help" className="mt-2 text-xs text-slate-500">
+              Your sign-in email cannot be changed here.
+            </p>
           </div>
 
           <div>

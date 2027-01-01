@@ -11,6 +11,8 @@ import type { SettingsTab } from "../types/settings.types";
 
 interface SettingsTabsProps {
   activeTab: SettingsTab;
+  allowedTabs: SettingsTab[];
+  disabled?: boolean;
   onChange: (tab: SettingsTab) => void;
 }
 
@@ -49,6 +51,8 @@ const tabs = [
 
 export default function SettingsTabs({
   activeTab,
+  allowedTabs,
+  disabled = false,
   onChange,
 }: SettingsTabsProps) {
   return (
@@ -67,7 +71,7 @@ export default function SettingsTabs({
         aria-label="Settings navigation"
         className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1"
       >
-        {tabs.map((tab) => {
+        {tabs.filter((tab) => allowedTabs.includes(tab.id)).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
 
@@ -76,6 +80,7 @@ export default function SettingsTabs({
               key={tab.id}
               type="button"
               aria-pressed={isActive}
+              disabled={disabled}
               onClick={() => onChange(tab.id)}
               className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition ${
                 isActive
