@@ -4,6 +4,7 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
+import { csrfProtection } from "./middleware/csrf.middleware.js";
 import mongoose from "mongoose";
 
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -55,9 +56,13 @@ app.use(
     allowedHeaders: [
       "Content-Type",
       "Authorization",
+      "X-PropertyCare-CSRF",
     ],
   }),
 );
+
+// CSRF protection
+app.use("/api", csrfProtection);
 
 // Request body parsing
 

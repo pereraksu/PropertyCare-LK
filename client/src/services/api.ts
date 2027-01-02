@@ -10,14 +10,23 @@ async function request<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const headers = new Headers(options.headers);
+
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const method = (options.method ?? "GET").toUpperCase();
+
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    headers.set("X-PropertyCare-CSRF", "1");
+  }
+
   const response = await fetch(
     `${API_BASE_URL}${endpoint}`,
     {
       ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
+      headers,
       credentials: "include",
     }
   );
