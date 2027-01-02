@@ -26,6 +26,9 @@ export interface MaintenanceDocument
   createdAt: Date;
 
   updatedAt: Date;
+
+  // Internal revision used to serialize linked work order changes.
+  workOrderSyncVersion?: number;
 }
 
 const maintenanceSchema =
@@ -75,6 +78,12 @@ const maintenanceSchema =
         enum: MAINTENANCE_STATUSES,
         required: true,
         default: "Pending",
+      },
+
+      workOrderSyncVersion: {
+        type: Number,
+        default: 0,
+        min: 0,
       },
 
       reportedDate: {

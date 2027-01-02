@@ -18,6 +18,11 @@ import { ApiError } from "../../utils/ApiError.js";
 import { notifyManagement } from "../notifications/notification.events.js";
 
 import {
+  synchronizeMaintenanceFromWorkOrders,
+  notifyMaintenanceStatusChanges,
+} from "../maintenance/maintenance.sync.js";
+
+import {
   validateWorkOrderId,
   validateWorkOrderRules,
 } from "./workOrder.validation.js";
@@ -514,10 +519,23 @@ export async function createWorkOrder(
   );
 
   try {
-    const workOrder =
-      await WorkOrder.create(
-        toDatabaseData(resolved.data),
-      );
+    const { workOrder, maintenanceChanges } =
+      await mongoose.connection.transaction(async (session) => {
+        const workOrder = new WorkOrder(
+          toDatabaseData(resolved.data),
+        );
+        await workOrder.save({ session });
+
+        const maintenanceChanges =
+          await synchronizeMaintenanceFromWorkOrders(
+            [workOrder.maintenanceRequestId?.toString() ?? null],
+            session,
+          );
+
+        return { workOrder, maintenanceChanges };
+      });
+
+    await notifyMaintenanceStatusChanges(maintenanceChanges);
 
     await notifyManagement({
       title: workOrder.priority === "Urgent"
@@ -1026,26 +1044,40 @@ export async function updateWorkOrder(
   );
 
   try {
-    const updated =
-      await WorkOrder.findByIdAndUpdate(
-        validId,
-        {
-          $set: toDatabaseData(
-            resolved.data,
-          ),
-        },
-        {
-          returnDocument: "after",
-          runValidators: true,
-        },
-      );
+    const { updated, maintenanceChanges } =
+      await mongoose.connection.transaction(async (session) => {
+        // Reject writes based on a stale work order snapshot.
+        const updated = await WorkOrder.findOneAndUpdate(
+          { _id: validId, updatedAt: existing.updatedAt },
+          { $set: toDatabaseData(resolved.data) },
+          {
+            session,
+            returnDocument: "after",
+            runValidators: true,
+          },
+        );
 
-    if (!updated) {
-      throw new ApiError(
-        404,
-        "Work order not found.",
-      );
-    }
+        if (!updated) {
+          throw new ApiError(
+            409,
+            "Work order changed. Refresh and try again.",
+          );
+        }
+
+        // Reconcile both requests if a direct order was reassigned.
+        const maintenanceChanges =
+          await synchronizeMaintenanceFromWorkOrders(
+            [
+              currentData.maintenanceRequestId,
+              updated.maintenanceRequestId?.toString() ?? null,
+            ],
+            session,
+          );
+
+        return { updated, maintenanceChanges };
+      });
+
+    await notifyMaintenanceStatusChanges(maintenanceChanges);
 
     const statusChanged = currentData.status !== updated.status;
     const contractorId = updated.contractorId?.toString() ?? null;
@@ -1145,17 +1177,30 @@ export async function deleteWorkOrder(
     );
   }
 
-  const deleted =
-    await WorkOrder.findByIdAndDelete(
-      validId,
-    );
+  const { deleted, maintenanceChanges } =
+    await mongoose.connection.transaction(async (session) => {
+      const deleted = await WorkOrder.findOneAndDelete(
+        { _id: validId, updatedAt: existing.updatedAt },
+        { session },
+      );
 
-  if (!deleted) {
-    throw new ApiError(
-      404,
-      "Work order not found.",
-    );
-  }
+      if (!deleted) {
+        throw new ApiError(
+          409,
+          "Work order changed. Refresh and try again.",
+        );
+      }
+
+      const maintenanceChanges =
+        await synchronizeMaintenanceFromWorkOrders(
+          [deleted.maintenanceRequestId?.toString() ?? null],
+          session,
+        );
+
+      return { deleted, maintenanceChanges };
+    });
+
+  await notifyMaintenanceStatusChanges(maintenanceChanges);
 
   await notifyManagement({
     title: "Work order deleted",
