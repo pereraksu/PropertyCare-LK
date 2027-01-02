@@ -4,6 +4,27 @@
 
 A full-stack property and maintenance management system designed to centralize property operations, maintenance workflows, contractor management, expenses, reporting, and administrative activities.
 
+## Application Preview
+
+### Dashboard
+
+![PropertyCare LK Dashboard](docs/screenshots/dashboard.png)
+
+### Business Management Interfaces
+
+| Property Management | Maintenance Management |
+|---|---|
+| ![Properties](docs/screenshots/properties.png) | ![Maintenance](docs/screenshots/Maintenance.png) |
+
+### Financial Reports
+
+![Financial Reports](docs/screenshots/reports.png)
+
+### Responsive Mobile Interface
+
+<img src="docs/screenshots/mobile-dashboard.png" alt="Responsive mobile dashboard" width="300">
+
+
 ## Overview
 
 Managing multiple properties involves coordinating units, maintenance requests, contractors, quotations, work orders, expenses, and operational reports. Handling these processes separately can lead to fragmented information, manual work, and limited visibility.
