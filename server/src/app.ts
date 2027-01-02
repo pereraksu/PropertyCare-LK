@@ -1,6 +1,7 @@
 import userRoutes from "./modules/users/user.routes.js";
 
 import express from "express";
+import { resolve, extname } from "node:path";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -85,7 +86,12 @@ app.use(cookieParser());
 
 // Root endpoint
 
-app.get("/", (_req, res) => {
+app.get("/", (_req, res, next) => {
+  if (env.NODE_ENV === "production") {
+    next();
+    return;
+  }
+
   res.status(200).json({
     success: true,
     message: "Welcome to PropertyCare LK API",
@@ -175,6 +181,45 @@ app.use("/api/settings", settingsRoutes);
 // 404 middleware
 
 app.use("/api/admin/users", userRoutes);
+
+// Production frontend serving
+if (env.NODE_ENV === "production") {
+  const clientDist = resolve(
+    process.cwd(),
+    "../client/dist",
+  );
+
+  // Unknown API routes must return JSON errors,
+  // not the React application.
+  app.use("/api", notFoundMiddleware);
+
+  // Serve compiled frontend assets.
+  app.use(
+    express.static(clientDist, {
+      index: false,
+      dotfiles: "ignore",
+    }),
+  );
+
+  // Support React Router navigation and page refresh.
+  app.get("/{*spaPath}", (req, res, next) => {
+    if (
+      !req.accepts("html") ||
+      req.path === "/assets" ||
+      req.path.startsWith("/assets/") ||
+      extname(req.path)
+    ) {
+      next();
+      return;
+    }
+
+    res.set("Cache-Control", "no-cache");
+
+    res.sendFile(
+      resolve(clientDist, "index.html"),
+    );
+  });
+}
 
 app.use(notFoundMiddleware);
 
