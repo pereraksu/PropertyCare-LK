@@ -1,3 +1,5 @@
+import userRoutes from "./modules/users/user.routes.js";
+
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -166,6 +168,8 @@ app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/settings", settingsRoutes);
 
 // 404 middleware
+
+app.use("/api/admin/users", userRoutes);
 
 app.use(notFoundMiddleware);
 

@@ -27,6 +27,7 @@ import {
   LogOut,
   LoaderCircle,
   AlertCircle,
+  ShieldCheck,
 } from "lucide-react";
 
 import { useAuth } from "../features/auth/hooks/useAuth";
@@ -121,6 +122,7 @@ const pageTitles: Record<string, string> = {
   "/reports": "Reports & Analytics",
   "/notifications": "Notifications",
   "/settings": "Settings",
+  "/users": "User Management",
 };
 
 const roleLabels: Record<string, string> = {
@@ -164,6 +166,22 @@ export default function DashboardLayout() {
   const userEmail = user?.email || "";
 
   const userRole = user?.role || "";
+
+  const visibleNavigation = userRole === "admin" && user?.isActive
+    ? [
+        ...navigation,
+        {
+          title: "ADMINISTRATION",
+          items: [
+            {
+              name: "User Management",
+              path: "/users",
+              icon: ShieldCheck,
+            },
+          ],
+        },
+      ]
+    : navigation;
 
   const roleLabel =
     roleLabels[userRole] || userRole || "User";
@@ -231,7 +249,7 @@ export default function DashboardLayout() {
 
         <nav className="flex-1 space-y-8 overflow-y-auto px-4 py-7">
 
-          {navigation.map((group) => (
+          {visibleNavigation.map((group) => (
             <div key={group.title}>
 
               <p className="mb-3 px-3 text-[10px] font-bold tracking-[1.5px] text-slate-400">
@@ -598,7 +616,7 @@ export default function DashboardLayout() {
 
               <nav className="flex-1 space-y-7 overflow-y-auto p-4">
 
-                {navigation.map((group) => (
+                {visibleNavigation.map((group) => (
                   <div key={group.title}>
 
                     <p className="mb-3 px-3 text-[10px] font-bold tracking-wider text-slate-400">

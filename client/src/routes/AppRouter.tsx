@@ -23,6 +23,8 @@ import ExpensesPage from "../features/expenses/pages/ExpensesPage";
 import ReportsPage from "../features/reports/pages/ReportsPage";
 import NotificationsPage from "../features/notifications/pages/NotificationsPage";
 import SettingsPage from "../features/settings/pages/SettingsPage";
+import UsersPage from "../features/users/pages/UsersPage";
+import AdminRoute from "../features/users/components/AdminRoute";
 
 function NotFoundPage() {
   return (
@@ -129,6 +131,10 @@ export default function AppRouter() {
               path="/settings"
               element={<SettingsPage />}
             />
+
+            <Route element={<AdminRoute />}>
+              <Route path="/users" element={<UsersPage />} />
+            </Route>
 
           </Route>
 

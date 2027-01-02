@@ -2,7 +2,6 @@
 import { Router } from "express";
 
 import {
-  register,
   login,
   logout,
   getMe,
@@ -16,7 +15,7 @@ import { authorize } from "../../middleware/role.middleware.js";
 const router = Router();
 
 // Public routes
-router.post("/register", register);
+// Public registration disabled. Administrators create accounts through User Management.
 
 router.post("/login", login);
 
