@@ -1,4 +1,4 @@
-import app from "./app.js";
+﻿import app from "./app.js";
 
 import { env } from "./config/env.js";
 
@@ -16,7 +16,9 @@ async function startServer(): Promise<void> {
   try {
     await connectDatabase();
 
-    const server = app.listen(env.PORT, () => {
+    const server = app.listen(env.PORT);
+
+    server.once("listening", () => {
       console.log("----------------------------------");
       console.log("PropertyCare LK Backend");
       console.log("----------------------------------");
@@ -84,3 +86,4 @@ async function startServer(): Promise<void> {
 }
 
 void startServer();
+

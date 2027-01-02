@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   Request,
   Response,
   NextFunction,
@@ -12,6 +12,69 @@ import { env } from "../config/env.js";
 import type {
   ApiErrorResponse,
 } from "../shared/types/api.types.js";
+
+const parserErrors = new Map([
+  [
+    "entity.too.large",
+    {
+      statusCode: 413,
+      message: "Request body exceeds the allowed size.",
+    },
+  ],
+  [
+    "parameters.too.many",
+    {
+      statusCode: 413,
+      message: "Too many request parameters.",
+    },
+  ],
+  [
+    "entity.parse.failed",
+    {
+      statusCode: 400,
+      message: "Invalid JSON or request body.",
+    },
+  ],
+  [
+    "request.size.invalid",
+    {
+      statusCode: 400,
+      message: "Invalid request body size.",
+    },
+  ],
+  [
+    "encoding.unsupported",
+    {
+      statusCode: 415,
+      message: "Unsupported content encoding.",
+    },
+  ],
+  [
+    "charset.unsupported",
+    {
+      statusCode: 415,
+      message: "Unsupported character encoding.",
+    },
+  ],
+]);
+
+function getParserError(error: unknown) {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("type" in error) ||
+    typeof error.type !== "string" ||
+    !("status" in error)
+  ) {
+    return undefined;
+  }
+
+  const knownError = parserErrors.get(error.type);
+
+  return knownError?.statusCode === error.status
+    ? knownError
+    : undefined;
+}
 
 export function errorMiddleware(
   error: unknown,
@@ -28,14 +91,19 @@ export function errorMiddleware(
   let message = "Internal server error";
   let errors: unknown;
 
-  // Custom API errors
+  const parserError = getParserError(error);
+
   if (error instanceof ApiError) {
     statusCode = error.statusCode;
     message = error.message;
     errors = error.errors;
   }
 
-  // MongoDB validation errors
+  else if (parserError) {
+    statusCode = parserError.statusCode;
+    message = parserError.message;
+  }
+
   else if (
     error instanceof mongoose.Error.ValidationError
   ) {
@@ -47,7 +115,6 @@ export function errorMiddleware(
     );
   }
 
-  // Invalid MongoDB ObjectId
   else if (
     error instanceof mongoose.Error.CastError
   ) {
@@ -55,7 +122,6 @@ export function errorMiddleware(
     message = "Invalid resource ID";
   }
 
-  // Duplicate MongoDB records
   else if (
     typeof error === "object" &&
     error !== null &&
@@ -66,7 +132,6 @@ export function errorMiddleware(
     message = "A record with this value already exists";
   }
 
-  // Invalid JSON request
   else if (
     error instanceof SyntaxError &&
     "status" in error &&
@@ -76,7 +141,6 @@ export function errorMiddleware(
     message = "Invalid JSON request body";
   }
 
-  // JWT errors
   else if (error instanceof Error) {
     if (error.name === "JsonWebTokenError") {
       statusCode = 401;
@@ -87,8 +151,25 @@ export function errorMiddleware(
     }
   }
 
+  if (
+    !Number.isInteger(statusCode) ||
+    statusCode < 400 ||
+    statusCode > 599
+  ) {
+    statusCode = 500;
+  }
+
   if (statusCode >= 500) {
-    console.error(error);
+    if (env.NODE_ENV === "development") {
+      console.error(error);
+    } else {
+      message = "Internal server error";
+      errors = undefined;
+
+      console.error("Request failed", {
+        statusCode,
+      });
+    }
   }
 
   const response: ApiErrorResponse = {
