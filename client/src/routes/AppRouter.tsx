@@ -1,3 +1,5 @@
+import { lazy } from "react";
+
 import {
   BrowserRouter,
   Routes,
@@ -7,24 +9,30 @@ import {
 } from "react-router-dom";
 
 import AuthLayout from "../layouts/AuthLayout";
-import DashboardLayout from "../layouts/DashboardLayout";
 
-import LoginPage from "../features/auth/pages/LoginPage";
 import ProtectedRoute from "../features/auth/components/ProtectedRoute";
 
-import DashboardPage from "../features/dashboard/pages/DashboardPage";
-import PropertiesPage from "../features/properties/pages/PropertiesPage";
-import UnitsPage from "../features/units/pages/UnitPage";
-import MaintenancePage from "../features/maintenance/pages/MaintenancePage";
-import ContractorsPage from "../features/contractors/pages/ContractorsPage";
-import QuotationsPage from "../features/quotations/pages/QuotationsPage";
-import WorkOrdersPage from "../features/work-orders/pages/WorkOrdersPage";
-import ExpensesPage from "../features/expenses/pages/ExpensesPage";
-import ReportsPage from "../features/reports/pages/ReportsPage";
-import NotificationsPage from "../features/notifications/pages/NotificationsPage";
-import SettingsPage from "../features/settings/pages/SettingsPage";
-import UsersPage from "../features/users/pages/UsersPage";
 import AdminRoute from "../features/users/components/AdminRoute";
+
+import {
+  RouteLoadBoundary,
+  PageLoadOutlet,
+} from "./RouteLoadBoundary";
+
+const DashboardLayout = lazy(() => import("../layouts/DashboardLayout"));
+const LoginPage = lazy(() => import("../features/auth/pages/LoginPage"));
+const DashboardPage = lazy(() => import("../features/dashboard/pages/DashboardPage"));
+const PropertiesPage = lazy(() => import("../features/properties/pages/PropertiesPage"));
+const UnitsPage = lazy(() => import("../features/units/pages/UnitPage"));
+const MaintenancePage = lazy(() => import("../features/maintenance/pages/MaintenancePage"));
+const ContractorsPage = lazy(() => import("../features/contractors/pages/ContractorsPage"));
+const QuotationsPage = lazy(() => import("../features/quotations/pages/QuotationsPage"));
+const WorkOrdersPage = lazy(() => import("../features/work-orders/pages/WorkOrdersPage"));
+const ExpensesPage = lazy(() => import("../features/expenses/pages/ExpensesPage"));
+const ReportsPage = lazy(() => import("../features/reports/pages/ReportsPage"));
+const NotificationsPage = lazy(() => import("../features/notifications/pages/NotificationsPage"));
+const SettingsPage = lazy(() => import("../features/settings/pages/SettingsPage"));
+const UsersPage = lazy(() => import("../features/users/pages/UsersPage"));
 
 function NotFoundPage() {
   return (
@@ -61,7 +69,11 @@ export default function AppRouter() {
 
           <Route
             path="/login"
-            element={<LoginPage />}
+            element={
+              <RouteLoadBoundary>
+                <LoginPage />
+              </RouteLoadBoundary>
+            }
           />
 
         </Route>
@@ -70,70 +82,79 @@ export default function AppRouter() {
 
         <Route element={<ProtectedRoute />}>
 
-          <Route element={<DashboardLayout />}>
+          <Route
+            element={
+              <RouteLoadBoundary fullScreen>
+                <DashboardLayout />
+              </RouteLoadBoundary>
+            }
+          >
+            {/* Keep the dashboard shell mounted while a page chunk loads. */}
+            <Route element={<PageLoadOutlet />}>
 
-            <Route
-              path="/"
-              element={<DashboardPage />}
-            />
+              <Route
+                path="/"
+                element={<DashboardPage />}
+              />
 
-            <Route
-              path="/dashboard"
-              element={<Navigate to="/" replace />}
-            />
+              <Route
+                path="/dashboard"
+                element={<Navigate to="/" replace />}
+              />
 
-            <Route
-              path="/properties"
-              element={<PropertiesPage />}
-            />
+              <Route
+                path="/properties"
+                element={<PropertiesPage />}
+              />
 
-            <Route
-              path="/units"
-              element={<UnitsPage />}
-            />
+              <Route
+                path="/units"
+                element={<UnitsPage />}
+              />
 
-            <Route
-              path="/maintenance"
-              element={<MaintenancePage />}
-            />
+              <Route
+                path="/maintenance"
+                element={<MaintenancePage />}
+              />
 
-            <Route
-              path="/contractors"
-              element={<ContractorsPage />}
-            />
+              <Route
+                path="/contractors"
+                element={<ContractorsPage />}
+              />
 
-            <Route
-              path="/quotations"
-              element={<QuotationsPage />}
-            />
+              <Route
+                path="/quotations"
+                element={<QuotationsPage />}
+              />
 
-            <Route
-              path="/work-orders"
-              element={<WorkOrdersPage />}
-            />
+              <Route
+                path="/work-orders"
+                element={<WorkOrdersPage />}
+              />
 
-            <Route
-              path="/expenses"
-              element={<ExpensesPage />}
-            />
+              <Route
+                path="/expenses"
+                element={<ExpensesPage />}
+              />
 
-            <Route
-              path="/reports"
-              element={<ReportsPage />}
-            />
+              <Route
+                path="/reports"
+                element={<ReportsPage />}
+              />
 
-            <Route
-              path="/notifications"
-              element={<NotificationsPage />}
-            />
+              <Route
+                path="/notifications"
+                element={<NotificationsPage />}
+              />
 
-            <Route
-              path="/settings"
-              element={<SettingsPage />}
-            />
+              <Route
+                path="/settings"
+                element={<SettingsPage />}
+              />
 
-            <Route element={<AdminRoute />}>
-              <Route path="/users" element={<UsersPage />} />
+              <Route element={<AdminRoute />}>
+                <Route path="/users" element={<UsersPage />} />
+              </Route>
             </Route>
 
           </Route>
