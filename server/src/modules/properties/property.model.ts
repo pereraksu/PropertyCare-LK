@@ -12,6 +12,9 @@ import type {
 export interface PropertyDocument extends PropertyData {
   createdAt: Date;
   updatedAt: Date;
+
+  // Internal revision for serializing unit-status changes.
+  unitSyncVersion?: number;
 }
 
 const propertySchema = new Schema<PropertyDocument>(
@@ -48,6 +51,12 @@ const propertySchema = new Schema<PropertyDocument>(
       required: true,
       enum: PROPERTY_STATUSES,
       default: "Vacant",
+    },
+
+    unitSyncVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
 
     units: {

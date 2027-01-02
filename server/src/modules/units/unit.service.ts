@@ -20,6 +20,11 @@ import { ApiError } from "../../utils/ApiError.js";
 
 import { notifyManagement } from "../notifications/notification.events.js";
 
+import {
+  synchronizePropertiesFromUnits,
+  notifyPropertyStatusChanges,
+} from "../properties/property.sync.js";
+
 import type {
   CreateUnitInput,
   UpdateUnitInput,
@@ -178,15 +183,22 @@ export async function createUnit(
   );
 
   try {
-    const unit = await Unit.create({
-      ...input,
+    const { unit, propertyChanges } =
+      await mongoose.connection.transaction(async (session) => {
+        const unit = new Unit({
+          ...input,
+          propertyId: property._id,
+          unitNumber: input.unitNumber.trim().toUpperCase(),
+        });
+        await unit.save({ session });
+        const propertyChanges = await synchronizePropertiesFromUnits(
+          [unit.propertyId.toString()],
+          session,
+        );
+        return { unit, propertyChanges };
+      });
 
-      propertyId: property._id,
-
-      unitNumber: input.unitNumber
-        .trim()
-        .toUpperCase(),
-    });
+    await notifyPropertyStatusChanges(propertyChanges);
 
     await notifyManagement({
       title: "New unit added",
@@ -433,30 +445,32 @@ export async function updateUnit(
   );
 
   try {
-    const unit =
-      await Unit.findByIdAndUpdate(
-        id,
-
-        {
-          $set: {
-            ...input,
-            propertyId: property._id,
-            unitNumber,
+    const { unit, propertyChanges } =
+      await mongoose.connection.transaction(async (session) => {
+        const unit = await Unit.findOneAndUpdate(
+          { _id: id, updatedAt: existingUnit.updatedAt },
+          {
+            $set: {
+              ...input,
+              propertyId: property._id,
+              unitNumber,
+            },
           },
-        },
+          { session, returnDocument: "after", runValidators: true },
+        );
 
-        {
-          returnDocument: "after",
-          runValidators: true,
-        },
-      );
+        if (!unit) {
+          throw new ApiError(409, "Unit changed. Refresh and try again.");
+        }
 
-    if (!unit) {
-      throw new ApiError(
-        404,
-        "Unit not found.",
-      );
-    }
+        const propertyChanges = await synchronizePropertiesFromUnits(
+          [existingUnit.propertyId.toString(), unit.propertyId.toString()],
+          session,
+        );
+        return { unit, propertyChanges };
+      });
+
+    await notifyPropertyStatusChanges(propertyChanges);
 
     const statusChanged = existingUnit.status !== unit.status;
     const propertyChanged = !existingUnit.propertyId.equals(unit.propertyId);
@@ -527,15 +541,25 @@ export async function deleteUnit(
     throw new ApiError(409, "Cannot delete this unit because it has work orders.");
   }
 
-  const unit =
-    await Unit.findByIdAndDelete(id);
+  const { unit, propertyChanges } =
+    await mongoose.connection.transaction(async (session) => {
+      const unit = await Unit.findOneAndDelete(
+        { _id: id, updatedAt: existingUnit.updatedAt },
+        { session },
+      );
 
-  if (!unit) {
-    throw new ApiError(
-      404,
-      "Unit not found.",
-    );
-  }
+      if (!unit) {
+        throw new ApiError(409, "Unit changed. Refresh and try again.");
+      }
+
+      const propertyChanges = await synchronizePropertiesFromUnits(
+        [unit.propertyId.toString()],
+        session,
+      );
+      return { unit, propertyChanges };
+    });
+
+  await notifyPropertyStatusChanges(propertyChanges);
 
   // Historical notification: the deleted unit cannot be opened anymore.
   await notifyManagement({

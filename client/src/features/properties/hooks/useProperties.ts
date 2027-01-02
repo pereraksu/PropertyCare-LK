@@ -77,6 +77,9 @@ export function useProperties() {
     queryFn: fetchAllProperties,
     staleTime: 60 * 1000,
     retry: 1,
+    // A unit mutation can change property status on the backend.
+    // Reload when returning from another feature page.
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
   });
 

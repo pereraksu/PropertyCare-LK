@@ -22,6 +22,13 @@ import { ApiError } from "../../utils/ApiError.js";
 
 import { notifyManagement } from "../notifications/notification.events.js";
 
+import {
+  lockPropertyForUnitSync,
+  getDerivedPropertyStatus,
+  getPropertyStatusChange,
+  notifyPropertyStatusChanges,
+} from "./property.sync.js";
+
 import Expense from "../expenses/expense.model.js";
 
 import type {
@@ -190,41 +197,30 @@ export async function updateProperty(
 ): Promise<PropertyResponse> {
   validatePropertyId(id);
 
-  // Read the previous status only when a status update is requested.
-  const previous = input.status !== undefined
-    ? await Property.findById(id).select("status")
-    : null;
+  const { property, statusChange } =
+    await mongoose.connection.transaction(async (session) => {
+      const previous = await lockPropertyForUnitSync(id, session);
+      const derivedStatus = await getDerivedPropertyStatus(previous._id, session);
 
-  const property =
-    await Property.findByIdAndUpdate(
-      id,
-      {
-        $set: input,
-      },
-      {
-        returnDocument: "after",
-        runValidators: true,
-      },
-    );
+      // Registered units are authoritative. Other property edits continue
+      // to work even if the form supplied an old/manual status.
+      const update: UpdatePropertyInput = { ...input };
+      if (derivedStatus !== null) update.status = derivedStatus;
 
-  if (!property) {
-    throw new ApiError(
-      404,
-      "Property not found.",
-    );
-  }
+      const property = await Property.findByIdAndUpdate(
+        id,
+        { $set: update },
+        { session, returnDocument: "after", runValidators: true },
+      );
+      if (!property) throw new ApiError(404, "Property not found.");
 
-  if (previous && previous.status !== property.status) {
-    await notifyManagement({
-      title: "Property status updated",
-      message: `"${property.name}": status changed from ${previous.status} to ${property.status}.`,
-      category: "Property",
-      priority: "Medium",
-      entityType: "Property",
-      entityId: property._id.toString(),
-      eventKey: `property:${property._id.toString()}:status:${property.updatedAt.getTime()}:${property.status}`,
+      return {
+        property,
+        statusChange: getPropertyStatusChange(previous, property),
+      };
     });
-  }
+
+  if (statusChange) await notifyPropertyStatusChanges([statusChange]);
 
   return formatProperty(property);
 }
@@ -236,81 +232,33 @@ export async function deleteProperty(
 ): Promise<void> {
   validatePropertyId(id);
 
-  // Check whether property exists.
-
-  const property =
-    await Property.findById(id);
-
-  if (!property) {
-    throw new ApiError(
-      404,
-      "Property not found.",
-    );
-  }
-
-  // Check for registered units.
-
-  const hasUnits = await Unit.exists({
-    propertyId: property._id,
-  });
-
-  if (hasUnits) {
-    throw new ApiError(
-      409,
-      "Cannot delete this property because it has registered units. Remove or transfer the units first.",
-    );
-  }
-
-  const hasMaintenance = await Maintenance.exists({
-    propertyId: property._id,
-  });
-
-  if (hasMaintenance) {
-    throw new ApiError(
-      409,
-      "Cannot delete this property because it has maintenance requests.",
-    );
-  }
-
-  const hasQuotations = await Quotation.exists({
-    propertyId: property._id,
-  });
-
-  if (hasQuotations) {
-    throw new ApiError(
-      409,
-      "Cannot delete this property because it has quotations.",
-    );
-  }
-
-  if (await WorkOrder.exists({ propertyId: property._id })) {
-    throw new ApiError(409, "Cannot delete this property because it has work orders.");
-  }
-
-  // Check for linked expenses.
-
-const hasExpenses = await Expense.exists({
-  propertyId: property._id,
-});
-
-if (hasExpenses) {
-  throw new ApiError(
-    409,
-    "Cannot delete this property because it has expenses.",
-  );
-}
-
-  // Delete only when no dependent records exist.
-
   const deletedProperty =
-    await Property.findByIdAndDelete(id);
+    await mongoose.connection.transaction(async (session) => {
+      const property = await lockPropertyForUnitSync(id, session);
 
-  if (!deletedProperty) {
-    throw new ApiError(
-      404,
-      "Property not found.",
-    );
-  }
+      if (await Unit.exists({ propertyId: property._id }).session(session)) {
+        throw new ApiError(
+          409,
+          "Cannot delete this property because it has registered units. Remove or transfer the units first.",
+        );
+      }
+      if (await Maintenance.exists({ propertyId: property._id }).session(session)) {
+        throw new ApiError(409, "Cannot delete this property because it has maintenance requests.");
+      }
+      if (await Quotation.exists({ propertyId: property._id }).session(session)) {
+        throw new ApiError(409, "Cannot delete this property because it has quotations.");
+      }
+      if (await WorkOrder.exists({ propertyId: property._id }).session(session)) {
+        throw new ApiError(409, "Cannot delete this property because it has work orders.");
+      }
+      if (await Expense.exists({ propertyId: property._id }).session(session)) {
+        throw new ApiError(409, "Cannot delete this property because it has expenses.");
+      }
+
+      const deleted = await Property.findByIdAndDelete(id, { session });
+      if (!deleted) throw new ApiError(404, "Property not found.");
+      return deleted;
+    });
 
   // A deleted property is historical; keep the ID in its event key,
   // but do not expose a link to a record that no longer exists.

@@ -1,12 +1,18 @@
 import { useState, useRef } from "react";
 import type { FormEvent } from "react";
 
+import { useQuery } from "@tanstack/react-query";
+
+import { getPropertyById } from "../api/property.api";
+import { getUnits } from "../../units/api/unit.api";
+
 import {
   Building2,
   X,
   Save,
   LoaderCircle,
   AlertCircle,
+  Info,
 } from "lucide-react";
 
 import type {
@@ -18,7 +24,10 @@ import type {
 
 interface PropertyFormProps {
   property?: Property;
-  onSave: (data: PropertyFormData) => void | Promise<void>;
+  onSave: (
+    data: PropertyFormData,
+    includeStatus: boolean,
+  ) => void | Promise<void>;
   onClose: () => void;
   saving?: boolean;
   error?: string | null;
@@ -58,6 +67,50 @@ export default function PropertyForm({
 
   const busy = saving || submitting;
 
+  const propertyId = property?.id;
+  const [manualStatus, setManualStatus] =
+    useState<PropertyStatus | null>(null);
+
+  // The declared number of units is not the number of registered records.
+  // Fetch the real total and current property status whenever editing.
+  const statusQuery = useQuery({
+    queryKey: ["property-status-context", propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: async () => {
+      if (!propertyId) throw new Error("Property ID is required.");
+
+      const [registeredUnits, currentProperty] = await Promise.all([
+        getUnits({ propertyId, page: 1, limit: 1 }),
+        getPropertyById(propertyId),
+      ]);
+
+      const count = registeredUnits.pagination.total;
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("Unable to verify registered units.");
+      }
+
+      return { count, status: currentProperty.status };
+    },
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: 1,
+  });
+
+  const checkingStatus = Boolean(propertyId) && (
+    statusQuery.isPending || statusQuery.isFetching
+  );
+  const statusVerified =
+    !checkingStatus && statusQuery.isSuccess && !statusQuery.isError;
+  const hasRegisteredUnits =
+    statusVerified && (statusQuery.data?.count ?? 0) > 0;
+  const statusEditable = !propertyId || (
+    statusVerified && statusQuery.data?.count === 0
+  );
+
+  const displayedStatus = statusEditable
+    ? manualStatus ?? statusQuery.data?.status ?? form.status
+    : statusQuery.data?.status ?? form.status;
+
   function updateField<K extends keyof PropertyFormData>(
     field: K,
     value: PropertyFormData[K]
@@ -81,6 +134,7 @@ export default function PropertyForm({
 
     const data: PropertyFormData = {
       ...form,
+      status: displayedStatus,
       name: form.name.trim(),
       address: form.address.trim(),
       city: form.city.trim(),
@@ -123,7 +177,12 @@ export default function PropertyForm({
     setSubmitting(true);
 
     try {
-      await onSave(data);
+      // Omit status from edit payloads unless the user deliberately changed
+      // the status of a property with no registered units.
+      await onSave(
+        data,
+        !propertyId || (statusEditable && manualStatus !== null),
+      );
     } catch (saveError) {
       setValidationError(
         saveError instanceof Error
@@ -252,24 +311,72 @@ export default function PropertyForm({
 
             {/* Status */}
 
-            <label className={labelClass}>
-              Status
+            <div>
+              <label
+                className={labelClass}
+                htmlFor="property-form-status"
+              >
+                Status
+              </label>
 
               <select
-                value={form.status}
-                onChange={(event) =>
-                  updateField(
-                    "status",
-                    event.target.value as PropertyStatus
-                  )
-                }
+                id="property-form-status"
+                value={displayedStatus}
+                disabled={!statusEditable}
+                aria-describedby={propertyId ? "property-status-help" : undefined}
+                onChange={(event) => {
+                  if (statusEditable) {
+                    setManualStatus(event.target.value as PropertyStatus);
+                    setValidationError("");
+                  }
+                }}
                 className={inputClass}
               >
                 <option>Occupied</option>
                 <option>Vacant</option>
                 <option>Maintenance</option>
               </select>
-            </label>
+
+              {propertyId && (
+                <div
+                  id="property-status-help"
+                  aria-live="polite"
+                  className="mt-2 text-xs font-normal leading-relaxed text-slate-500"
+                >
+                  {checkingStatus ? (
+                    <div className="flex items-center gap-2">
+                      <LoaderCircle size={14} className="shrink-0 animate-spin" />
+                      <span>Checking registered units...</span>
+                    </div>
+                  ) : statusQuery.isError || !statusVerified ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-800">
+                      <p>Unable to verify registered units. Status is locked; other details can still be saved.</p>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void statusQuery.refetch()}
+                        className="mt-1 font-semibold underline underline-offset-2 disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : hasRegisteredUnits ? (
+                    <div className="flex items-start gap-2 rounded-lg bg-[#E9F4EF] p-2.5 text-[#123B32]">
+                      <Info size={15} className="mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold">Automatically managed</p>
+                        <p>
+                          Status is based on registered units ({statusQuery.data?.count}).
+                          Update a unit to change occupancy.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p>No registered units. You can set the property status manually.</p>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Address */}
 

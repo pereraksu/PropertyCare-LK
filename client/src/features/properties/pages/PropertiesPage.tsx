@@ -138,11 +138,16 @@ export default function PropertiesPage() {
     setDeleteId(id);
   }
 
-  async function handleSave(data: PropertyFormData) {
+  async function handleSave(
+    data: PropertyFormData,
+    includeStatus: boolean,
+  ) {
     if (!canEdit || saving) return;
     setActionError("");
+    const { status, ...details } = data;
+    const update = includeStatus ? { ...details, status } : details;
     const ok = editingProperty
-      ? await editProperty(editingProperty.id, data)
+      ? await editProperty(editingProperty.id, update)
       : await addProperty(data);
     if (!ok) {
       setActionError("Unable to save property. Please try again.");
@@ -465,6 +470,7 @@ export default function PropertiesPage() {
 
       {formOpen && (
         <PropertyForm
+          key={editingProperty?.id ?? "new-property"}
           property={editingProperty}
           onSave={handleSave}
           saving={saving}
