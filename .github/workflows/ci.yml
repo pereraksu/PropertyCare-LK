@@ -1,0 +1,75 @@
+name: PropertyCare LK CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Build and Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci --include=dev
+
+      - name: Frontend lint
+        working-directory: client
+        run: npm run lint
+
+      - name: Frontend production build
+        working-directory: client
+        env:
+          VITE_API_URL: /api
+        run: npm run build
+
+      - name: Frontend dependency audit
+        working-directory: client
+        run: npm audit --audit-level=high
+
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm ci --include=dev
+
+      - name: Backend build
+        working-directory: server
+        run: npm run build
+
+      - name: Backend dependency audit
+        working-directory: server
+        run: npm audit --audit-level=high
+
+      - name: Build production Docker image
+        run: docker build -t propertycare-lk:ci .
+
+      - name: Run isolated Docker smoke tests
+        run: |
+          docker run --rm -i --network none \
+            propertycare-lk:ci \
+            node --input-type=module - < scripts/docker-smoke.mjs
